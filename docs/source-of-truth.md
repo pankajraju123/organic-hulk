@@ -39,7 +39,8 @@ This is the authoritative reference for the product-selling platform. If code an
 ├── backend/
 │   ├── pyproject.toml
 │   ├── Dockerfile
-│   ├── alembic/                 # migrations (append-only)
+│   ├── alembic.ini
+│   ├── alembic/                 # async env.py + versions/ (append-only)
 │   ├── openapi.json             # committed spec snapshot, regenerated on API change
 │   ├── scripts/export_openapi.py  # write / --check openapi.json
 │   ├── app/
@@ -47,7 +48,8 @@ This is the authoritative reference for the product-selling platform. If code an
 │   │   ├── config.py            # pydantic-settings, env vars + repo-root .env
 │   │   ├── core/                # errors, request id, security, idempotency, logging
 │   │   ├── db/                  # session, base model
-│   │   ├── models/              # SQLAlchemy models
+│   │   ├── db/                  # Base, naming convention, mixins, uuid7
+│   │   ├── models/              # SQLAlchemy models (+ enums.py)
 │   │   ├── schemas/             # Pydantic request/response models
 │   │   ├── services/            # business logic (no HTTP concerns)
 │   │   ├── api/deps.py          # shared dependencies (engine, redis)
@@ -68,92 +70,122 @@ This is the authoritative reference for the product-selling platform. If code an
 
 ## 3. Core entities
 
+Implemented as SQLAlchemy 2.0 models in `backend/app/models/`, created by Alembic migration `0001`.
+
 Conventions for all tables:
-- `id` is a **UUID** (v7 preferred). Never expose sequential integer IDs.
+- `id` is a **UUID**: v7, generated in the app (`app/db/ids.py`). `gen_random_uuid()` is the DB-side fallback for raw SQL inserts. Never expose sequential integer IDs.
 - Every table has `created_at` and `updated_at` (`timestamptz`, UTC).
-- **Money** is stored as an `integer` amount in **minor currency units** plus a `currency` (ISO 4217, `char(3)`). Never use floats or decimals of major units.
+- **Money** is stored as a `bigint` amount in **minor currency units** plus a `currency` (ISO 4217, `varchar(3)`, `CHECK ~ '^[A-Z]{3}$'`, default `'INR'`). Never use floats or decimals of major units.
   - Every column or field ending in `_amount` holds **minor units**: paise for INR (₹1 = 100 paise), cents for USD. `price_amount = 49900` with `currency = "INR"` means ₹499.00.
   - Conversion to major units happens **only** for display in web and mobile, never in the API or the DB.
   - **Default currency: `INR`** (**confirmed 2026-12-09**). Single-currency at launch, but `currency` is always stored and returned.
+- Status and role columns are `varchar` with a named `CHECK (... IN (...))`, not native PG enums, so adding a value is a simple migration. Allowed values live in `app/models/enums.py`.
+- Constraint names are deterministic (`pk_`, `fk_`, `uq_`, `ck_`, `ix_` + table + columns; see `NAMING_CONVENTION`).
 - Enforce invariants in the DB (FKs, `CHECK`, `UNIQUE`), not only in code.
 - Soft-delete (`deleted_at`) applies only to `products` and `product_variants`. Everything else is never deleted or is hard-deleted by policy.
+- ORM relationships use `lazy="raise"`: load related rows explicitly (`selectinload`). Implicit lazy loads are an error under async.
+
+### GST (confirmed 2026-12-09)
+- **All prices include GST.** `price_amount` and `unit_price_amount` are what the customer pays per unit.
+- The GST rate lives on the product (`products.gst_rate_bps`, basis points: `1800` = 18%) with an optional `hsn_code`. Both are **snapshotted** onto each order item.
+- Included tax per line = `round_half_up(line_total_amount × gst_rate_bps / (10000 + gst_rate_bps))`, in paise. `orders.tax_amount` = the sum of the line taxes.
+- `total_amount = subtotal_amount + shipping_amount` (enforced by `CHECK`). Tax is **never added on top**; it is the GST portion already inside the subtotal.
+- *Not yet decided:* the CGST/SGST vs IGST split (needs the seller and shipping states) and GST on shipping. Confirm these before building invoices.
 
 ### users
 | Field | Type | Rules |
 |---|---|---|
-| email | citext | unique, required |
+| email | varchar(320) | unique. Stored **lowercased**: the app normalises it and `CHECK (email = lower(email))` enforces it. |
 | password_hash | text | argon2id, never returned by the API |
-| full_name | text | |
-| role | enum `customer`, `admin` | default `customer` |
-| is_active | bool | |
+| full_name | varchar(200) | required |
+| role | `customer`, `admin` | default `customer` |
+| is_active | bool | default true |
 | email_verified_at | timestamptz null | |
 
 ### products
 | Field | Type | Rules |
 |---|---|---|
-| slug | text | unique, URL-safe |
-| title | text | required |
-| description | text | |
-| status | enum `draft`, `active`, `archived` | only `active` is visible to customers |
+| slug | varchar(200) | unique, URL-safe |
+| title | varchar(300) | required |
+| description | text null | |
+| status | `draft`, `active`, `archived` | default `draft`; only `active` is visible to customers |
+| hsn_code | varchar(8) null | `^[0-9]{4,8}$` |
+| gst_rate_bps | int | required, `0..10000` |
 | deleted_at | timestamptz null | |
 
 ### product_variants
 The **sellable unit**. Carts, inventory and orders always reference a variant, never a product.
 | Field | Type | Rules |
 |---|---|---|
-| product_id | FK → products | |
-| sku | text | unique |
-| name | text | e.g. "Red / L" |
-| options | jsonb | e.g. `{"color":"red","size":"L"}` |
-| price_amount | int | `>= 0`, minor units |
-| currency | char(3) | |
-| is_active | bool | |
+| product_id | FK → products (RESTRICT) | indexed |
+| sku | varchar(64) | unique |
+| name | varchar(200) | e.g. "Red / L" |
+| options | jsonb | default `{}`, e.g. `{"color":"red","size":"L"}` |
+| price_amount | bigint | `>= 0`, paise, **GST-inclusive** |
+| currency | varchar(3) | default `INR` |
+| is_active | bool | default true |
 | deleted_at | timestamptz null | |
 
 ### inventory
 One row per variant (single warehouse for now).
 | Field | Type | Rules |
 |---|---|---|
-| variant_id | FK → product_variants | unique |
-| on_hand | int | `>= 0` |
-| reserved | int | `>= 0`, `reserved <= on_hand` |
+| variant_id | FK → product_variants (RESTRICT) | unique |
+| on_hand | int | `>= 0`, default 0 |
+| reserved | int | `>= 0`, `reserved <= on_hand`, default 0 |
 
 - `available = on_hand - reserved` (computed, never stored).
 - All changes use `SELECT ... FOR UPDATE` on the row inside a transaction.
 - Stock is **reserved** when an order is placed (`pending_payment`). It is **committed** (`on_hand -= qty`, `reserved -= qty`) when payment succeeds, and **released** on cancel, payment failure or expiry.
 
 ### carts / cart_items
+**Guest checkout (confirmed 2026-12-09):** guests may build a cart, but **placing an order requires sign-in**. A guest cart is merged into the user's cart on sign-in.
+
 | carts | Rules |
 |---|---|
-| user_id | FK, nullable (guest carts identified by a `cart_token`) |
-| status | enum `active`, `converted`, `abandoned` |
-| currency | char(3) |
+| user_id | FK → users, nullable (guest cart) |
+| cart_token | varchar(64), unique, nullable. Identifies a guest cart (opaque random token, held by the client). |
+| (owner) | `CHECK (user_id IS NOT NULL OR cart_token IS NOT NULL)` |
+| status | `active`, `converted`, `abandoned`; default `active` |
+| currency | default `INR` |
+| | **at most one `active` cart per user** (partial unique index `uq_carts_active_user_id`) |
 
 | cart_items | Rules |
 |---|---|
-| cart_id, variant_id | unique together |
+| cart_id (CASCADE), variant_id (RESTRICT) | unique together |
 | quantity | `> 0` |
 
 - Carts do **not** reserve stock. Prices are always re-read from the variant and never trusted from the client.
 
 ### orders / order_items
+**Order numbers (confirmed 2026-12-09):** `ORD-YYYY-NNNNNN`. The DB default comes from `next_order_number()` (migration `0001`):
+- `YYYY` is the current year in **India time (Asia/Kolkata)**.
+- `NNNNNN` comes from **one continuous sequence** (`order_number_seq`) that is **never reset** per year. It is zero-padded to at least 6 digits and grows past 999999 without truncating.
+- Numbers may have gaps (rolled-back transactions). Never rely on them being contiguous.
+
 | orders | Rules |
 |---|---|
-| number | human-readable, unique (e.g. `ORD-2026-000123`) |
-| user_id | FK |
-| status | see state machine below |
-| subtotal_amount, tax_amount, shipping_amount, total_amount | int, minor units |
-| currency | char(3) |
-| shipping_address, billing_address | jsonb snapshot |
-| idempotency_key | text, unique per user |
-| reservation_expires_at | timestamptz |
+| number | varchar(32), unique, DB-generated (see above) |
+| user_id | FK → users (RESTRICT), **required** (sign-in needed to order), indexed |
+| status | see state machine below; default `pending_payment` |
+| subtotal_amount | bigint, sum of GST-inclusive `line_total_amount` |
+| tax_amount | bigint, GST **included** in the subtotal (`<= subtotal_amount`) |
+| shipping_amount | bigint, default 0 |
+| total_amount | bigint, `= subtotal_amount + shipping_amount` (CHECK) |
+| (all amounts) | `>= 0`, paise |
+| currency | default `INR` |
+| shipping_address | jsonb snapshot, required |
+| billing_address | jsonb snapshot, nullable |
+| idempotency_key | varchar(255), unique per `(user_id, idempotency_key)` |
+| reservation_expires_at | timestamptz null |
 
 | order_items | Rules |
 |---|---|
-| order_id, variant_id | |
-| sku, title, unit_price_amount | **snapshotted** at order time and immutable |
+| order_id (CASCADE), variant_id (RESTRICT) | both indexed |
+| sku, title, unit_price_amount, gst_rate_bps | **snapshotted** at order time and immutable. `title` = product title + variant name. |
 | quantity | `> 0` |
-| line_total_amount | `unit_price_amount * quantity` |
+| line_total_amount | `= unit_price_amount * quantity` (CHECK) |
+| tax_amount | GST included in the line, `0..line_total_amount` |
 
 **Order state machine** (transitions only through the service layer):
 ```
@@ -165,29 +197,42 @@ paid            → cancelled → refunded
 ### payments
 | Field | Type | Rules |
 |---|---|---|
-| order_id | FK | an order can have multiple attempts |
-| provider | text | e.g. `stripe` |
-| provider_payment_id | text | unique per provider |
-| status | enum `requires_action`, `processing`, `succeeded`, `failed`, `refunded`, `partially_refunded` | |
-| amount, currency | | must equal the order total at creation |
-| raw_last_event | jsonb | |
+| order_id | FK → orders (RESTRICT), indexed | an order can have multiple attempts |
+| provider | varchar(32) | e.g. `razorpay` (provider not yet chosen) |
+| provider_payment_id | varchar(255) null | unique per `(provider, provider_payment_id)`; null until the provider assigns one |
+| status | `requires_action`, `processing`, `succeeded`, `failed`, `refunded`, `partially_refunded` | default `processing` |
+| amount | bigint `> 0` | paise; must equal the order total at creation |
+| currency | | default `INR` |
+| raw_last_event | jsonb null | |
 
 - The **webhook is authoritative** for payment status. A client-side "success" callback never marks an order paid.
 
 ### webhook_events (inbound)
 | Field | Type | Rules |
 |---|---|---|
-| provider | text | |
-| provider_event_id | text | **unique (provider, provider_event_id)** for dedupe |
-| event_type | text | |
+| provider | varchar(32) | |
+| provider_event_id | varchar(255) | **unique (provider, provider_event_id)** for dedupe |
+| event_type | varchar(100) | |
 | payload | jsonb | raw body, stored before processing |
 | signature_verified | bool | unverified events are rejected (400), never processed |
-| status | enum `received`, `processed`, `failed`, `ignored` | |
-| attempts | int | |
+| status | `received`, `processed`, `failed`, `ignored` | default `received` |
+| attempts | int | `>= 0`, default 0 |
 | processed_at | timestamptz null | |
 | last_error | text null | |
 
 Flow: verify the signature, insert the row (a duplicate returns 200 and does nothing), enqueue an arq job, return `200` fast. The job is idempotent and safe to retry.
+
+### idempotency_keys
+Storage for the `Idempotency-Key` rules in §4.
+| Field | Type | Rules |
+|---|---|---|
+| user_id | FK → users (CASCADE) | unique together with `key` |
+| key | varchar(255) | client-supplied |
+| request_method, request_path | varchar | what the key was first used for |
+| request_hash | varchar(64) | sha256 hex of the request body |
+| status | `in_progress`, `completed` | default `in_progress` |
+| response_status, response_body | int null, jsonb null | the stored response for replays |
+| expires_at | timestamptz | indexed; created + 24h |
 
 ---
 
@@ -250,7 +295,7 @@ Flow: verify the signature, insert the row (a duplicate returns 200 and does not
    - Mirror critical invariants with DB constraints.
 4. **Layering:** routers contain no business logic. Services contain no HTTP objects. Models are never returned directly; always map them to response schemas.
 5. **Transactions:** stock, order and payment changes happen in one DB transaction with row locks. No external HTTP calls while a row lock is held.
-6. **Migrations:** Alembic only, append-only. Never edit a migration that has been merged. Every migration must have a working downgrade.
+6. **Migrations:** Alembic only, append-only. Never edit a migration that has been merged. Every migration must have a working downgrade. Autogenerate, then **review by hand**. `tests/test_migrations.py` must pass: it runs upgrade head, `alembic check` (no model drift) and downgrade base in a throwaway DB.
 7. **Tests:** every behavior change gets a test (pytest for the backend, `flutter test` for mobile). Bug fixes start with a failing test.
 8. **Contracts:** API changes update `backend/openapi.json` and, if they touch rules here, this document, in the same change.
 9. **Secrets:** keep them in `.env` only (git-ignored) and document them in `.env.example`. Never log tokens, passwords, card data or full webhook secrets.
@@ -274,6 +319,22 @@ Flow: verify the signature, insert the row (a duplicate returns 200 and does not
 ---
 
 ## 7. Progress & Decisions Log
+
+- **2026-12-09**: Database layer added:
+  - Async SQLAlchemy 2.0 models for all §3 entities plus `idempotency_keys`.
+  - Alembic is configured (async `env.py`, ruff post-write hooks). Migration `0001` creates the core schema, `order_number_seq` and `next_order_number()`.
+  - `tests/test_migrations.py` round-trips upgrade/check/downgrade in a throwaway DB.
+  - The dev DB is at `0001`. Refresh tokens are deferred to the auth task.
+- **2026-12-09**: Schema decisions made while implementing:
+  - Amounts are `bigint`.
+  - Statuses use `varchar` + `CHECK`, not PG enums.
+  - Emails are stored lowercased in `varchar` with a `CHECK` (instead of `citext`, so no extension is needed).
+  - IDs are app-generated UUIDv7.
+  - Order-number year uses Asia/Kolkata.
+  - Open items: CGST/SGST/IGST split and GST on shipping.
+- **2026-12-09**: **Confirmed** order numbers: `ORD-YYYY-NNNNNN`, one continuous sequence, never reset yearly.
+- **2026-12-09**: **Confirmed** guest checkout: guest carts are allowed (`cart_token`), and placing an order requires sign-in.
+- **2026-12-09**: **Confirmed** GST: prices include GST. GST is calculated per line and stored on `order_items.tax_amount` and `orders.tax_amount`. Total = subtotal + shipping.
 
 - **2026-12-09**: Backend skeleton added:
   - FastAPI with `GET /api/v1/health` (PostgreSQL + Redis checks) and the global error envelope and `X-Request-ID` middleware.

@@ -1,6 +1,17 @@
 import os
+from pathlib import Path
 
-# Dummy values so Settings() validates. Tests never connect to these.
+from dotenv import dotenv_values
+
+# Real local PostgreSQL for DB tests (captured before the dummy override below).
+# Priority: TEST_DATABASE_URL, DATABASE_URL env var, then the repo-root .env.
+REAL_DATABASE_URL: str | None = (
+    os.environ.get("TEST_DATABASE_URL")
+    or os.environ.get("DATABASE_URL")
+    or dotenv_values(Path(__file__).resolve().parents[2] / ".env").get("DATABASE_URL")
+)
+
+# Dummy values so Settings() validates. Unit tests never connect to these.
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@127.0.0.1:5432/test")
 os.environ.setdefault("REDIS_URL", "redis://127.0.0.1:6379/0")
 os.environ.setdefault("ENVIRONMENT", "test")

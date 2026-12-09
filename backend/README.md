@@ -25,12 +25,28 @@ curl -s localhost:8000/api/v1/health    # 200 {"status":"ok",...} or 503 error e
 
 Interactive docs: http://localhost:8000/api/v1/docs
 
+## Database migrations (Alembic)
+
+```bash
+alembic upgrade head                                     # apply all migrations
+alembic downgrade -1                                     # roll back one
+alembic revision --autogenerate -m "short description"   # then REVIEW the file by hand
+alembic check                                            # fails if models and migrations differ
+```
+
+Migrations are append-only. Never edit a merged migration; add a new one.
+
 ## Test & lint
 
 ```bash
-pytest          # no running DB/Redis needed; includes the OpenAPI snapshot check
-ruff check .
+pytest          # unit tests + migration round-trip (needs `docker compose up -d`)
+pytest -m "not db"   # unit tests only, no database needed
+ruff check . && ruff format --check .
 ```
+
+`tests/test_migrations.py` creates a throwaway `migration_test_*` database on the local
+PostgreSQL. It runs `upgrade head`, `alembic check` and `downgrade base` there, then drops it,
+so your dev database is never touched.
 
 ## OpenAPI snapshot (`backend/openapi.json`)
 

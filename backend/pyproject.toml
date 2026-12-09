@@ -18,6 +18,7 @@ dependencies = [
 dev = [
     "pytest>=8.3",
     "httpx>=0.28",
+    "python-dotenv>=1.0",  # tests read the repo-root .env
     "ruff>=0.8",
 ]
 
@@ -32,6 +33,7 @@ include = ["app*"]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q"
+markers = ["db: needs the local PostgreSQL from docker compose (uses a throwaway database)"]
 
 [tool.ruff]
 line-length = 100
@@ -39,3 +41,9 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "ASYNC"]
+
+[tool.ruff.lint.per-file-ignores]
+"alembic/versions/*.py" = ["E501"]  # long generated SQL (CHECK expressions)
+
+[tool.ruff.lint.isort]
+known-third-party = ["alembic"]  # not the local alembic/ folder
