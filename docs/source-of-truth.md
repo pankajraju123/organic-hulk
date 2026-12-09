@@ -41,13 +41,16 @@ This is the authoritative reference for the product-selling platform. If code an
 │   ├── Dockerfile
 │   ├── alembic/                 # migrations (append-only)
 │   ├── openapi.json             # committed spec snapshot, regenerated on API change
+│   ├── scripts/export_openapi.py  # write / --check openapi.json
 │   ├── app/
-│   │   ├── main.py
-│   │   ├── core/                # config, security, errors, idempotency, logging
+│   │   ├── main.py              # app factory, lifespan (engine + redis), routers
+│   │   ├── config.py            # pydantic-settings, env vars + repo-root .env
+│   │   ├── core/                # errors, request id, security, idempotency, logging
 │   │   ├── db/                  # session, base model
 │   │   ├── models/              # SQLAlchemy models
 │   │   ├── schemas/             # Pydantic request/response models
 │   │   ├── services/            # business logic (no HTTP concerns)
+│   │   ├── api/deps.py          # shared dependencies (engine, redis)
 │   │   ├── api/v1/              # routers only: parse → call service → serialize
 │   │   └── workers/             # arq tasks
 │   └── tests/
@@ -198,7 +201,9 @@ Flow: verify the signature, insert the row (a duplicate returns 200 and does not
 - Lists use cursor pagination: `?limit=20&cursor=...`, and the response is `{"data": [...], "next_cursor": "..." | null}`. Max `limit` is 100.
 - Single resources are returned as the object itself (no wrapper).
 - Auth: `Authorization: Bearer <access_token>`. Access tokens are short-lived JWTs (15 min). Refresh tokens are opaque, rotated and revocable. Mobile stores them in secure storage; web uses httpOnly cookies via the web server.
-- Every response includes an `X-Request-ID` header (echoed if the client sent one).
+- Every response includes an `X-Request-ID` header. It is echoed if the client sent one that matches `[A-Za-z0-9._-]{1,128}`; otherwise the server generates one.
+- `GET /api/v1/health`: no auth. Returns `200 {"status":"ok","checks":{"postgres":"ok","redis":"ok"}}`, or `503` `service_unavailable` with `details[].field` naming each unreachable dependency. Each check has a timeout of `HEALTH_CHECK_TIMEOUT_SECONDS` (default 2s).
+- Docs are served at `/api/v1/docs` and the live spec at `/api/v1/openapi.json`.
 
 ### Idempotency keys
 - **Required** (`Idempotency-Key: <uuid>` header) on: `POST /orders`, `POST /payments`, `POST /orders/{id}/cancel`, `POST /refunds`. Optional on other `POST` requests.
@@ -270,6 +275,11 @@ Flow: verify the signature, insert the row (a duplicate returns 200 and does not
 
 ## 7. Progress & Decisions Log
 
+- **2026-12-09**: Backend skeleton added:
+  - FastAPI with `GET /api/v1/health` (PostgreSQL + Redis checks) and the global error envelope and `X-Request-ID` middleware.
+  - Strict `StrictModel` base for schemas.
+  - `backend/openapi.json` snapshot, plus `scripts/export_openapi.py --check`, enforced by a pytest test.
+- **2026-12-09**: Layout change at the owner's request: settings live in `backend/app/config.py` (not `app/core/`). `app/api/deps.py` holds shared dependencies. Alembic is a dependency, but it will be initialised alongside the first models.
 - **2026-12-09**: **Confirmed** `INR` as the default currency at launch, stored as integer paise. The provisional status is removed.
 - **2026-12-09**: **Confirmed** `docker-compose.yml` is local-only: ports bind to `127.0.0.1`, `.env` is git-ignored, and only `.env.example` is committed.
 - **2026-12-09**: Base scaffold: `backend/`, `web/`, `mobile/` folders created (empty). `docker-compose.yml` runs PostgreSQL 16 and Redis 7 with healthchecks, bound to localhost. `.env.example` added.

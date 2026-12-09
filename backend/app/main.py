@@ -1,0 +1,43 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from app.api.v1 import api_router
+from app.config import get_settings
+from app.core.errors import register_exception_handlers
+from app.core.request_id import request_id_middleware
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    app.state.engine = create_async_engine(str(settings.database_url), pool_pre_ping=True)
+    app.state.redis = Redis.from_url(
+        str(settings.redis_url), socket_connect_timeout=2, socket_timeout=2
+    )
+    try:
+        yield
+    finally:
+        await app.state.redis.aclose()
+        await app.state.engine.dispose()
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="Product Selling API",
+        version="0.1.0",
+        lifespan=lifespan,
+        openapi_url="/api/v1/openapi.json",
+        docs_url="/api/v1/docs",
+        redoc_url=None,
+    )
+    app.middleware("http")(request_id_middleware)
+    register_exception_handlers(app)
+    app.include_router(api_router)
+    return app
+
+
+app = create_app()
