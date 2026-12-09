@@ -44,6 +44,7 @@ class CartLine:
     quantity: int
     unit_price_amount: int
     added_price_amount: int
+    hsn_code: str | None
     gst_rate_bps: int
     line_total_amount: int
     gst_included_amount: int
@@ -135,6 +136,7 @@ async def get_cart(session: AsyncSession, settings: Settings, user_id: uuid.UUID
                 quantity=item.quantity,
                 unit_price_amount=variant.price_amount,
                 added_price_amount=item.added_price_amount,
+                hsn_code=product.hsn_code,
                 gst_rate_bps=rate,
                 line_total_amount=line_total,
                 gst_included_amount=included_gst(line_total, rate),

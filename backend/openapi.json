@@ -722,6 +722,31 @@
         "title": "ErrorResponse",
         "type": "object"
       },
+      "GstBreakdown": {
+        "additionalProperties": false,
+        "properties": {
+          "cgst": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "igst": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "sgst": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Money"
+          }
+        },
+        "required": [
+          "total",
+          "cgst",
+          "sgst",
+          "igst"
+        ],
+        "title": "GstBreakdown",
+        "type": "object"
+      },
       "GstSlab": {
         "additionalProperties": false,
         "properties": {
@@ -809,6 +834,220 @@
         "title": "Money",
         "type": "object"
       },
+      "OrderGst": {
+        "additionalProperties": false,
+        "properties": {
+          "cgst": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "delivery_gst": {
+            "$ref": "#/components/schemas/Money",
+            "description": "GST included in `delivery_charge`."
+          },
+          "delivery_gst_rate_bps": {
+            "description": "Principal line's rate.",
+            "title": "Delivery Gst Rate Bps",
+            "type": "integer"
+          },
+          "igst": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "place_of_supply_state_code": {
+            "title": "Place Of Supply State Code",
+            "type": "string"
+          },
+          "seller_state_code": {
+            "title": "Seller State Code",
+            "type": "string"
+          },
+          "sgst": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "supply_type": {
+            "description": "intra_state = CGST + SGST; inter_state = IGST.",
+            "enum": [
+              "intra_state",
+              "inter_state"
+            ],
+            "title": "Supply Type",
+            "type": "string"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Money"
+          }
+        },
+        "required": [
+          "total",
+          "cgst",
+          "sgst",
+          "igst",
+          "supply_type",
+          "seller_state_code",
+          "place_of_supply_state_code",
+          "delivery_gst_rate_bps",
+          "delivery_gst"
+        ],
+        "title": "OrderGst",
+        "type": "object"
+      },
+      "OrderItemOut": {
+        "additionalProperties": false,
+        "properties": {
+          "gst": {
+            "$ref": "#/components/schemas/GstBreakdown",
+            "description": "GST included in `line_total`."
+          },
+          "gst_rate_bps": {
+            "description": "Effective rate after any price slab.",
+            "title": "Gst Rate Bps",
+            "type": "integer"
+          },
+          "hsn_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Code"
+          },
+          "line_total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "sku": {
+            "title": "Sku",
+            "type": "string"
+          },
+          "title": {
+            "description": "Product title + variant name, as at order time.",
+            "title": "Title",
+            "type": "string"
+          },
+          "unit_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "GST-inclusive, as at order time."
+          },
+          "variant_id": {
+            "format": "uuid",
+            "title": "Variant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "variant_id",
+          "sku",
+          "title",
+          "hsn_code",
+          "unit_price",
+          "quantity",
+          "line_total",
+          "gst_rate_bps",
+          "gst"
+        ],
+        "title": "OrderItemOut",
+        "type": "object"
+      },
+      "OrderOut": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "delivery_charge": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "gst": {
+            "$ref": "#/components/schemas/OrderGst"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OrderItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "number": {
+            "examples": [
+              "ORD-2026-000001"
+            ],
+            "title": "Number",
+            "type": "string"
+          },
+          "payment_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Online orders: pay before this time or the order is cancelled and the held stock released. Null for COD.",
+            "title": "Payment Expires At"
+          },
+          "payment_method": {
+            "enum": [
+              "cod",
+              "online"
+            ],
+            "title": "Payment Method",
+            "type": "string"
+          },
+          "shipping_address": {
+            "$ref": "#/components/schemas/ShippingAddressOut"
+          },
+          "status": {
+            "enum": [
+              "pending_payment",
+              "confirmed",
+              "paid",
+              "fulfilled",
+              "cancelled",
+              "refunded",
+              "partially_refunded"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subtotal": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Money",
+            "description": "subtotal + delivery_charge; GST is included, not added."
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "payment_method",
+          "items",
+          "subtotal",
+          "delivery_charge",
+          "total",
+          "gst",
+          "shipping_address",
+          "payment_expires_at",
+          "created_at"
+        ],
+        "title": "OrderOut",
+        "type": "object"
+      },
       "OtpRequested": {
         "additionalProperties": false,
         "properties": {
@@ -826,6 +1065,37 @@
           "resend_after_seconds"
         ],
         "title": "OtpRequested",
+        "type": "object"
+      },
+      "PlaceOrder": {
+        "additionalProperties": false,
+        "properties": {
+          "address_id": {
+            "description": "Delivery address from the address book; snapshotted on the order.",
+            "format": "uuid",
+            "title": "Address Id",
+            "type": "string"
+          },
+          "expected_total": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The total the user confirmed (cart `summary.total`). If the live total differs, the order is refused with `409 price_changed` and nothing is charged."
+          },
+          "payment_method": {
+            "description": "`cod` = Cash on Delivery (order confirmed now). `online` = pay via the payment gateway; stock is held for the payment window.",
+            "enum": [
+              "cod",
+              "online"
+            ],
+            "title": "Payment Method",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address_id",
+          "payment_method",
+          "expected_total"
+        ],
+        "title": "PlaceOrder",
         "type": "object"
       },
       "ProductDetail": {
@@ -1030,6 +1300,74 @@
           "quantity"
         ],
         "title": "SetQuantity",
+        "type": "object"
+      },
+      "ShippingAddressOut": {
+        "additionalProperties": false,
+        "properties": {
+          "city": {
+            "title": "City",
+            "type": "string"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "landmark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landmark"
+          },
+          "line1": {
+            "title": "Line1",
+            "type": "string"
+          },
+          "line2": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line2"
+          },
+          "phone": {
+            "title": "Phone",
+            "type": "string"
+          },
+          "pincode": {
+            "title": "Pincode",
+            "type": "string"
+          },
+          "state_code": {
+            "title": "State Code",
+            "type": "string"
+          },
+          "state_name": {
+            "title": "State Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "full_name",
+          "phone",
+          "line1",
+          "line2",
+          "landmark",
+          "city",
+          "state_code",
+          "state_name",
+          "pincode"
+        ],
+        "title": "ShippingAddressOut",
         "type": "object"
       },
       "SignInResponse": {
@@ -2240,6 +2578,125 @@
         "summary": "The signed-in user's profile",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/orders": {
+      "post": {
+        "description": "Re-prices the cart from live data, checks stock and the COD limit, computes GST (CGST+SGST or IGST by the delivery state) and snapshots everything on the order. COD orders are `confirmed` and stock is committed; online orders are `pending_payment` and stock is held until `payment_expires_at`. The cart is emptied. Retrying with the same key and body replays the first response (with `Idempotent-Replayed: true`).",
+        "operationId": "place_order_api_v1_orders_post",
+        "parameters": [
+          {
+            "description": "A UUID generated once per checkout attempt; reuse it on retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "description": "A UUID generated once per checkout attempt; reuse it on retries.",
+              "pattern": "^[A-Za-z0-9._:-]{8,255}$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaceOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "`true` on a replayed response.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`unauthenticated` or `token_expired`."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`account_disabled`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`address_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`cart_empty`; `cart_not_ready` (`details[].issue` = `out_of_stock`, `insufficient_stock`, `unavailable` or `quantity_limit_exceeded`); `price_changed` (live total differs from `expected_total`); `idempotency_in_progress`."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`validation_error` (incl. a missing or malformed `Idempotency-Key`), `cod_limit_exceeded` (`meta.max_amount`) or `idempotency_key_mismatch`."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`checkout_unavailable` (seller GST state not configured)."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Place an order from the cart (COD or online). Requires Idempotency-Key.",
+        "tags": [
+          "orders"
         ]
       }
     },

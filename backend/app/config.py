@@ -30,6 +30,15 @@ class Settings(BaseSettings):
     # Cart/order line cap (owner: "5 or 10"). DB CHECK backstops at 10.
     max_quantity_per_item: int = Field(default=10, ge=1, le=10)
 
+    # Checkout (SOT §4 "Checkout"). PROVISIONAL owner defaults, adjustable later.
+    cod_max_order_amount: int = Field(default=200_000, ge=0)  # ₹2,000; COD refused above it
+    payment_hold_minutes: int = Field(default=15, ge=5, le=60)  # stock hold for unpaid online
+    # simulated = built-in fake gateway (no keys/KYC), local/test only; razorpay = real gateway.
+    payment_provider: Literal["simulated", "razorpay"] = "simulated"
+    razorpay_key_id: str | None = None
+    razorpay_key_secret: SecretStr | None = None
+    razorpay_webhook_secret: SecretStr | None = None
+
     # Auth: email OTP now, SMS OTP later (SOT §4 "Auth").
     jwt_secret: SecretStr = Field(min_length=32)
     access_token_ttl_seconds: int = Field(default=900, ge=60, le=3600)  # 15 min
@@ -57,11 +66,19 @@ class Settings(BaseSettings):
     def _validate_delivery_and_secrets(self) -> "Settings":
         if self.email_provider == "smtp" and not (self.smtp_host and self.email_from):
             raise ValueError("EMAIL_PROVIDER=smtp needs SMTP_HOST and EMAIL_FROM")
+        if self.payment_provider == "razorpay" and not (
+            self.razorpay_key_id and self.razorpay_key_secret and self.razorpay_webhook_secret
+        ):
+            raise ValueError(
+                "PAYMENT_PROVIDER=razorpay needs RAZORPAY_KEY_ID, _SECRET, _WEBHOOK_SECRET"
+            )
         if self.environment in ("staging", "production"):
             if self.email_provider == "console":
                 raise ValueError("EMAIL_PROVIDER=console only allowed in local/test")
             if self.smtp_security == "none":
                 raise ValueError("SMTP_SECURITY=none only allowed in local/test")
+            if self.payment_provider == "simulated":
+                raise ValueError("PAYMENT_PROVIDER=simulated only allowed in local/test")
             if self.sms_provider == "console":
                 raise ValueError("SMS_PROVIDER=console only allowed in local/test")
             if self.jwt_secret.get_secret_value().startswith("change-me"):

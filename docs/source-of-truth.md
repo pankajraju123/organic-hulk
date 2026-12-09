@@ -12,7 +12,7 @@ This is the authoritative reference for the product-selling platform. If code an
 | Backend API | **FastAPI** (Python 3.12) | Pydantic v2 (strict), async SQLAlchemy 2.x, Alembic |
 | Background jobs | arq (Redis-backed) | Webhook processing, reservation expiry, emails |
 | Design system | Shared tokens in [`docs/design-system.md`](design-system.md) | Colour, status states, type, spacing, radius and elevation for Next.js and Flutter. WCAG AA contrast is verified. Token changes are SOT changes. |
-| Payments | **Razorpay** + **Cash on Delivery** | India only. Razorpay covers UPI, cards, netbanking and wallets, with amounts in paise. Uses Razorpay Orders API, Checkout (`razorpay_flutter` and web `checkout.js`) and webhooks. |
+| Payments | **Razorpay** + **Cash on Delivery** | India only. Razorpay covers UPI, cards, netbanking and wallets, with amounts in paise. Uses Razorpay Orders API, Checkout (`razorpay_flutter` and web `checkout.js`) and webhooks. **Local development and tests use a built-in simulated provider** (no Razorpay account, keys or KYC) behind the same payment-provider interface; see §3 "payments". |
 | Database | **PostgreSQL 16** | Single source of truth for all state |
 | Cache / queues | **Redis 7** | Rate limits, job queue, short-lived caches. Never the only copy of business data. |
 | Web frontend | Next.js (TypeScript) | Types generated from OpenAPI (`openapi-typescript`) |
@@ -255,6 +255,13 @@ confirmed → cancelled                  (user/admin cancel before dispatch, or 
   - COD fee: none.
 - Secrets `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` live only in `.env`. Only the key ID is ever sent to clients.
 
+**Payment provider setting (confirmed 2026-12-09):** `PAYMENT_PROVIDER` = `simulated` (default) or `razorpay`.
+- **`simulated`** is a built-in fake gateway for local development and tests, chosen because the project is a learning project for now and Razorpay test keys need full KYC. It needs no account, keys or network.
+  - It mirrors the Razorpay flow: create a provider order, a small simulated checkout page served by the backend (pay / fail / cancel), and a webhook signed with HMAC-SHA256 over the raw body. The webhook is verified and deduplicated by the **same** code path as Razorpay's.
+  - Settings **refuse** it in `staging` and `production`.
+- **`razorpay`** is the real gateway. Settings require all three `RAZORPAY_*` secrets. Switching later is a `.env` change, not a code change.
+- Both implement one payment-provider interface in `app/services/` (create order, verify webhook signature, parse event). It lands in **Checkout Step 2**, together with the `simulated` value for `payments.provider` (migration + CHECK) and its own webhook secret.
+
 ### webhook_events (inbound)
 | Field | Type | Rules |
 |---|---|---|
@@ -417,13 +424,40 @@ All routes need `Authorization: Bearer`; without it they return `401` `unauthent
   - `state_code` must be one of the 36 codes (an enum in OpenAPI).
   - Unknown fields: `422`.
 
-### Checkout defaults (PROVISIONAL, recorded 2026-12-09; confirm before checkout ships)
-The owner's request carried example values ("e.g. …"), so these are recorded as **provisional defaults**, to be adjusted later. Each will be a setting when checkout is built.
-| Rule | Provisional default | Planned setting |
+### Checkout rules (PROVISIONAL values, owner-approved 2026-12-09; adjustable later)
+These are settings, so changing a value needs only `.env`.
+| Rule | Provisional value | Setting |
 |---|---|---|
-| COD maximum order value | **₹2,000** (`200000` paise); COD is not offered above it | `COD_MAX_ORDER_AMOUNT` |
-| Stock hold for unpaid online (Razorpay) orders | **15 minutes**; then auto-cancel and release the reserved stock (arq job) | `PAYMENT_HOLD_MINUTES` |
+| COD maximum order value | **₹2,000** (`200000` paise). COD is refused above it; exactly ₹2,000 is allowed. | `COD_MAX_ORDER_AMOUNT` |
+| Stock hold for unpaid online orders | **15 minutes** (allowed 5–60), stored as `orders.reservation_expires_at`. Auto-cancel and stock release arrive with Checkout Step 2 (arq job). | `PAYMENT_HOLD_MINUTES` |
 | Delivery coverage | **Pan-India**: all 36 states/UTs in `/addresses/states`, no pincode restrictions | (a pincode/serviceability list can be added later) |
+
+### Orders: placement (sign-in required; Checkout Step 1)
+`POST /api/v1/orders` with the **required** `Idempotency-Key` header returns `201 Order`.
+- **Body:** `{address_id, payment_method: "cod" | "online", expected_total: Money}`. `expected_total` is the cart `summary.total` the user confirmed.
+- **Idempotency-Key:** 8–255 chars of `[A-Za-z0-9._:-]` (send a UUID). Missing or malformed returns `422` `validation_error` (`field = "Idempotency-Key"`).
+- **One transaction:**
+  1. Claim the key.
+  2. Lock the active cart, then its inventory rows in `variant_id` order (no deadlocks).
+  3. Re-price the cart from live data, using the same code as `GET /cart`.
+  4. Validate it, write the order, its item snapshots and the stock change, and convert the cart (`status = converted`).
+  5. Store the response on the key and commit.
+- **Checks, in order:**
+  - Seller GST state missing: `503` `checkout_unavailable`.
+  - Address not the user's: `404` `address_not_found`.
+  - No active cart or no lines: `409` `cart_empty`.
+  - Any line not `ok`, or quantity above `MAX_QUANTITY_PER_ITEM`: `409` `cart_not_ready`. Each problem line is listed in `details[]` (`field = items[i]`, `issue` = `out_of_stock` | `insufficient_stock` | `unavailable` | `quantity_limit_exceeded`, `meta` = `{variant_id, quantity, available, max_quantity}`).
+  - Live total ≠ `expected_total.amount`: `409` `price_changed`. `details[]` lists the lines whose price moved since they were added (`meta.previous_amount` / `amount`), and a final `expected_total` entry with both totals. The client re-fetches the cart, shows the new prices and retries with the new total. `expected_total.currency` ≠ INR returns `422`. The client total is only compared, never used.
+  - COD with total above the cap: `422` `cod_limit_exceeded` (`meta.max_amount`, `meta.amount`).
+- **Effects:**
+  - **COD:** status `confirmed`. Stock is committed (`on_hand -= qty`). A `payments` row (`provider = cod`, `processing`, amount = total) is created.
+  - **Online:** status `pending_payment`. Stock is held (`reserved += qty`) until `payment_expires_at` (now + `PAYMENT_HOLD_MINUTES`). No payment row yet: the payment is started in Checkout Step 2.
+- **GST:** line tax is the GST inside each line at its effective rate. Delivery tax uses the principal line's rate. Each part is split separately: CGST + SGST (odd paisa to SGST) when the delivery state = `SELLER_STATE_CODE`, otherwise IGST. Order CGST/SGST/IGST are the sums of the parts.
+- **Order** = `{id, number, status, payment_method, items[], subtotal, delivery_charge, total, gst, shipping_address, payment_expires_at, created_at}`.
+  - `items[]`: `variant_id, sku, title, hsn_code, unit_price, quantity, line_total, gst_rate_bps, gst{total,cgst,sgst,igst}`.
+  - `gst`: `total, cgst, sgst, igst`, `supply_type` (`intra_state` | `inter_state`), `seller_state_code`, `place_of_supply_state_code`, `delivery_gst_rate_bps` and `delivery_gst`.
+  - `shipping_address`: the address snapshot plus `state_name`.
+- *Checkout Step 2:* starting the online payment (simulated / Razorpay), the webhook, auto-cancel at expiry, cancel, and order history (`GET /orders`, `GET /orders/{id}`).
 
 ### Catalog (public, no auth)
 - `GET /api/v1/products?limit=20&cursor=…` returns `{"data": [ProductListItem], "next_cursor": str | null}`.
@@ -444,10 +478,12 @@ The owner's request carried example values ("e.g. …"), so these are recorded a
 
 ### Idempotency keys
 - **Required** (`Idempotency-Key: <uuid>` header) on: `POST /orders`, `POST /payments`, `POST /orders/{id}/cancel`, `POST /refunds`. Optional on other `POST` requests.
-- Scope: `(user_id, key)`. Stored in Postgres with a request-body hash and the final response. Kept for 24h.
-  - Same key and same body: replay the stored response (same status and body).
-  - Same key and different body: `422` with `idempotency_key_mismatch`.
-  - Same key while the first request is still in flight: `409` with `idempotency_in_progress`.
+- Scope: `(user_id, key)`. Stored in Postgres with a request-body hash (sha256 of canonical JSON) and the final response. Kept for 24h.
+  - The key row is written **in the same transaction** as the work. Only a **successful** response is stored. A failed request rolls back, which releases the key, so a retry with the same key (even with a corrected body) is fine.
+  - Same key and same body: replay the stored response (same status and body), with the header `Idempotent-Replayed: true`.
+  - Same key and different body: `422` with `idempotency_key_mismatch`. This also applies when the key's row has been cleaned up but an order already carries the key (`orders` keeps `(user_id, idempotency_key)` unique forever).
+  - Same key while the first request is still in flight: the duplicate waits on the row lock for up to 5 s, then gets the replay. If it is still locked after that: `409` with `idempotency_in_progress`.
+  - Implementation: `app/services/idempotency.py`.
 - Clients generate the key once per user intent and reuse it on retries. Never generate a new key for each retry.
 
 ### Error format (every non-2xx response)
@@ -512,6 +548,13 @@ The owner's request carried example values ("e.g. …"), so these are recorded a
 
 ## 7. Progress & Decisions Log
 
+- **2026-12-09**: Checkout Step 1 built: `POST /api/v1/orders` (COD + online) with a required `Idempotency-Key`.
+  - Locks the cart and inventory, re-prices from live data, refuses not-ok lines, quantities over the cap, changed totals (`expected_total`) and COD above ₹2,000.
+  - Snapshots lines, GST split and address. COD commits stock and opens a COD payment row; online holds stock for 15 min. The cart is converted.
+  - New settings: `COD_MAX_ORDER_AMOUNT`, `PAYMENT_HOLD_MINUTES`, `PAYMENT_PROVIDER` and optional `RAZORPAY_*`. No migration needed.
+  - Idempotency rows now share the request's transaction (a failure releases the key). Replays carry `Idempotent-Replayed: true`.
+- **2026-12-09**: **Confirmed** a **simulated payment provider** for local development and tests (no Razorpay keys or KYC; it's a learning project for now). It sits behind a shared payment-provider interface, Razorpay stays the real provider, and Settings refuse `simulated` in staging and production.
+- **2026-12-09**: **Approved** the provisional checkout values as settings: COD max ₹2,000, a 15-minute hold for unpaid online orders, and pan-India delivery. Still adjustable later.
 - **2026-12-09**: Address book built:
   - Migration `0006` adds the `addresses` table, with CHECKs for phone, pincode, state code and non-blank text, plus a partial unique index for one default per user.
   - Endpoints: `/api/v1/addresses` CRUD, `POST /{id}/default` and the public `/states`. The state list lives in `app/core/india.py`.
