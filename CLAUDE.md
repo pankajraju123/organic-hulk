@@ -8,7 +8,7 @@ Product-selling platform: a Flutter mobile app (iOS + Android, top priority) and
 - `backend/`: FastAPI, SQLAlchemy 2, Alembic, arq workers. Committed `openapi.json` is the contract.
 - `web/`: Next.js (TS), client generated from `backend/openapi.json`.
 - `mobile/`: Flutter + Riverpod, Dio client generated from `backend/openapi.json`.
-- `docs/`: source of truth and ADRs.
+- `docs/`: source of truth, design system (`docs/design-system.md`: use its tokens for any UI) and ADRs.
 
 ## SOT maintenance (strict, see SOT §6)
 - If a task changes architecture, DB entities or columns, API endpoints or schemas, the auth or payment flow, or a folder convention, **update `docs/source-of-truth.md` in the same task** and add a dated entry to its `## Progress & Decisions Log`.

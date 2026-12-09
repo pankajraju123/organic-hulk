@@ -11,6 +11,7 @@ This is the authoritative reference for the product-selling platform. If code an
 | Host OS | Ubuntu 24.04 LTS | Docker Engine + Compose plugin |
 | Backend API | **FastAPI** (Python 3.12) | Pydantic v2 (strict), async SQLAlchemy 2.x, Alembic |
 | Background jobs | arq (Redis-backed) | Webhook processing, reservation expiry, emails |
+| Design system | Shared tokens in [`docs/design-system.md`](design-system.md) | Colour, status states, type, spacing, radius and elevation for Next.js and Flutter. WCAG AA contrast is verified. Token changes are SOT changes. |
 | Payments | **Razorpay** + **Cash on Delivery** | India only. Razorpay covers UPI, cards, netbanking and wallets, with amounts in paise. Uses Razorpay Orders API, Checkout (`razorpay_flutter` and web `checkout.js`) and webhooks. |
 | Database | **PostgreSQL 16** | Single source of truth for all state |
 | Cache / queues | **Redis 7** | Rate limits, job queue, short-lived caches. Never the only copy of business data. |
@@ -36,6 +37,7 @@ This is the authoritative reference for the product-selling platform. If code an
 ├── .env.example                 # never commit real .env
 ├── docs/
 │   ├── source-of-truth.md       # this file
+│   ├── design-system.md         # shared design tokens (web + Flutter)
 │   └── adr/                     # architecture decision records (NNNN-title.md)
 ├── backend/
 │   ├── pyproject.toml
@@ -270,6 +272,26 @@ Flow: verify the signature, insert the row (a duplicate returns 200 and does not
 
 **Razorpay specifics:** the signature is `X-Razorpay-Signature`, an HMAC-SHA256 of the **raw** request body with the webhook secret. `provider_event_id` comes from the `X-Razorpay-Event-Id` header, which is the dedupe key.
 
+### addresses
+Saved delivery addresses (address book). Orders **snapshot** the chosen address into `orders.shipping_address`, so addresses can be hard-deleted.
+| Field | Type | Rules |
+|---|---|---|
+| user_id | FK → users (CASCADE) | indexed |
+| full_name | varchar(100) | recipient name; trimmed, inner spaces collapsed, not blank (CHECK) |
+| phone | varchar(13) | courier contact, +91 E.164 (CHECK); the API normalises Indian formats |
+| line1 | varchar(200) | house / flat / building; not blank |
+| line2 | varchar(200) null | street / area / locality |
+| landmark | varchar(120) null | |
+| city | varchar(100) | not blank |
+| state_code | varchar(2) | **GST state code = place of supply**. CHECK limits it to the 36 current states/UTs (`app/core/india.py`). Excluded: 25 (merged into 26), 28 (old AP; use 37), 97 and 99. |
+| pincode | varchar(6) | `^[1-9][0-9]{5}$` (CHECK) |
+| is_default | bool | **at most one per user** (partial unique index `uq_addresses_default_user_id`) |
+
+- The first address is always the default. Deleting the default promotes the most recently updated remaining address.
+- At most **20** addresses per user.
+- Mutations lock the user's row first, so concurrent default switches serialise.
+- *Not validated (yet):* pincode ↔ state consistency and serviceability. That needs a courier or pincode dataset; see "Checkout defaults".
+
 ### idempotency_keys
 Storage for the `Idempotency-Key` rules in §4.
 | Field | Type | Rules |
@@ -373,6 +395,36 @@ All routes need `Authorization: Bearer`; without it they return `401` `unauthent
   - Delivery: ₹49 below ₹499, otherwise free. It is 0 when there are no `ok` lines.
   - `gst_included` = line GST + delivery GST at the principal line's rate (§3 GST). Shown as one total; the CGST/SGST/IGST split happens at checkout once the address is known.
 
+### Addresses (sign-in required, except `/states`)
+- `GET /api/v1/addresses/states` (public) returns `{data: [{code, name}]}`: the 36 states/UTs accepted for delivery, sorted by code. Use it to populate the state picker.
+- `GET /api/v1/addresses` returns `{data: [Address]}`, default first, then the most recently updated (max 20, not paginated).
+- `POST /api/v1/addresses` returns `201 Address`.
+  - Body: `full_name`, `phone`, `line1`, `line2?`, `landmark?`, `city`, `state_code`, `pincode`, `is_default?`.
+  - The first address is always the default; `is_default: true` switches the default.
+  - More than 20 addresses: `409` `address_limit_reached`.
+- `GET /api/v1/addresses/{id}` returns `Address`.
+- `PATCH /api/v1/addresses/{id}` is a partial update: send only the fields to change. `null` clears `line2`/`landmark` only.
+  - `null` for a required field, or an empty body: `422`.
+  - `is_default` is **not** accepted here (`422`).
+- `POST /api/v1/addresses/{id}/default` returns `200 Address`. It is idempotent.
+- `DELETE /api/v1/addresses/{id}` returns `204`. If it was the default, the latest other address takes over.
+- **Address** = `{id, full_name, phone, line1, line2, landmark, city, state_code, state_name, pincode, is_default}`.
+- Another user's id behaves exactly like a missing one: `404` `address_not_found`. A malformed id returns `422`.
+- **Validation:**
+  - Text is trimmed with inner whitespace collapsed; blank is rejected.
+  - `phone` must be an Indian mobile, normalised to `+91…`.
+  - `pincode` is 6 digits and can't start with 0.
+  - `state_code` must be one of the 36 codes (an enum in OpenAPI).
+  - Unknown fields: `422`.
+
+### Checkout defaults (PROVISIONAL, recorded 2026-12-09; confirm before checkout ships)
+The owner's request carried example values ("e.g. …"), so these are recorded as **provisional defaults**, to be adjusted later. Each will be a setting when checkout is built.
+| Rule | Provisional default | Planned setting |
+|---|---|---|
+| COD maximum order value | **₹2,000** (`200000` paise); COD is not offered above it | `COD_MAX_ORDER_AMOUNT` |
+| Stock hold for unpaid online (Razorpay) orders | **15 minutes**; then auto-cancel and release the reserved stock (arq job) | `PAYMENT_HOLD_MINUTES` |
+| Delivery coverage | **Pan-India**: all 36 states/UTs in `/addresses/states`, no pincode restrictions | (a pincode/serviceability list can be added later) |
+
 ### Catalog (public, no auth)
 - `GET /api/v1/products?limit=20&cursor=…` returns `{"data": [ProductListItem], "next_cursor": str | null}`.
   - Sorted newest first. Keyset pagination on `(created_at, id)`. `limit` is 1–100 (default 20).
@@ -459,6 +511,15 @@ All routes need `Authorization: Bearer`; without it they return `401` `unauthent
 ---
 
 ## 7. Progress & Decisions Log
+
+- **2026-12-09**: Address book built:
+  - Migration `0006` adds the `addresses` table, with CHECKs for phone, pincode, state code and non-blank text, plus a partial unique index for one default per user.
+  - Endpoints: `/api/v1/addresses` CRUD, `POST /{id}/default` and the public `/states`. The state list lives in `app/core/india.py`.
+- **2026-12-09**: Checkout defaults recorded as **provisional**: COD max ₹2,000, a 15-minute stock hold for unpaid online orders, and pan-India delivery. The owner's request gave examples, not final values.
+- **2026-12-09**: Design system added: [`docs/design-system.md`](design-system.md).
+  - Palette: green brand, amber accent, neutrals; light and dark semantic tokens; status states (ok, warning, error, info, neutral) mapped to API statuses.
+  - Noto Sans type scale, 4-pt spacing, radius, elevation and motion.
+  - Computed WCAG contrast: the input border was darkened to `#858C94` to reach 3:1.
 
 - **2026-12-09**: Cart built:
   - `GET /api/v1/cart`, plus `PUT` and `DELETE /api/v1/cart/items/{variant_id}`.

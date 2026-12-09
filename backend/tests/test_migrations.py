@@ -21,6 +21,7 @@ pytestmark = pytest.mark.db
 
 EXPECTED_TABLES = {
     "alembic_version",
+    "addresses",
     "users",
     "products",
     "product_variants",
