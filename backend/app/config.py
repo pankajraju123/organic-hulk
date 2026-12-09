@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     seller_state_code: str | None = Field(default=None, pattern=r"^[0-9]{2}$")  # e.g. "29"
     free_delivery_threshold_amount: int = Field(default=49_900, ge=0)  # ₹499, confirmed
     delivery_charge_amount: int = Field(default=4_900, ge=0)  # ₹49 GST-incl., confirmed
+    # Cart/order line cap (owner: "5 or 10"). DB CHECK backstops at 10.
+    max_quantity_per_item: int = Field(default=10, ge=1, le=10)
 
     # Auth: email OTP now, SMS OTP later (SOT §4 "Auth").
     jwt_secret: SecretStr = Field(min_length=32)

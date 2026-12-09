@@ -20,15 +20,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Inventory, Product, ProductVariant
 from app.models.enums import ProductStatus
 
-_AVAILABLE = func.greatest(
+AVAILABLE_QUANTITY = func.greatest(
     func.coalesce(Inventory.on_hand, 0) - func.coalesce(Inventory.reserved, 0), 0
 )
-_SELLABLE_VARIANT = and_(
+SELLABLE_VARIANT = and_(
     ProductVariant.product_id == Product.id,
     ProductVariant.is_active.is_(True),
     ProductVariant.deleted_at.is_(None),
 )
-_VISIBLE_PRODUCT = and_(Product.status == ProductStatus.ACTIVE.value, Product.deleted_at.is_(None))
+VISIBLE_PRODUCT = and_(Product.status == ProductStatus.ACTIVE.value, Product.deleted_at.is_(None))
 
 
 class InvalidCursorError(ValueError):
@@ -88,11 +88,11 @@ async def list_products(
             func.min(ProductVariant.price_amount).label("min_price"),
             func.max(ProductVariant.price_amount).label("max_price"),
             func.min(ProductVariant.currency).label("currency"),
-            func.bool_or(_AVAILABLE > 0).label("in_stock"),
+            func.bool_or(AVAILABLE_QUANTITY > 0).label("in_stock"),
         )
-        .join(ProductVariant, _SELLABLE_VARIANT)
+        .join(ProductVariant, SELLABLE_VARIANT)
         .outerjoin(Inventory, Inventory.variant_id == ProductVariant.id)
-        .where(_VISIBLE_PRODUCT)
+        .where(VISIBLE_PRODUCT)
         .group_by(Product.id)
         .order_by(Product.created_at.desc(), Product.id.desc())
         .limit(limit + 1)
@@ -120,13 +120,13 @@ async def list_products(
 
 async def get_product(session: AsyncSession, slug: str) -> ProductWithVariants | None:
     """Visible product with its sellable variants (cheapest first), or None."""
-    product = await session.scalar(select(Product).where(Product.slug == slug, _VISIBLE_PRODUCT))
+    product = await session.scalar(select(Product).where(Product.slug == slug, VISIBLE_PRODUCT))
     if product is None:
         return None
 
     rows = (
         await session.execute(
-            select(ProductVariant, _AVAILABLE.label("available"))
+            select(ProductVariant, AVAILABLE_QUANTITY.label("available"))
             .outerjoin(Inventory, Inventory.variant_id == ProductVariant.id)
             .where(
                 ProductVariant.product_id == product.id,

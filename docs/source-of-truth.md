@@ -162,23 +162,25 @@ One row per variant (single warehouse for now).
 - **COD:** stock is **committed at placement** (`confirmed`) and returned (`on_hand += qty`) if the order is cancelled or comes back undelivered.
 
 ### carts / cart_items
-**Guest checkout (confirmed 2026-12-09):** guests may build a cart, but **placing an order requires sign-in**. A guest cart is merged into the user's cart on sign-in.
+**Sign-in required (confirmed 2026-12-09):** only signed-in users have carts, so there are **no guest carts and no merging** for now. The `cart_token` column and the owner CHECK stay in place for a possible future guest cart, but no API uses them.
 
 | carts | Rules |
 |---|---|
-| user_id | FK → users, nullable (guest cart) |
-| cart_token | varchar(64), unique, nullable. Identifies a guest cart (opaque random token, held by the client). |
+| user_id | FK → users. Nullable in the schema (reserved for guest carts); always set by the API today. |
+| cart_token | varchar(64), unique, nullable. Reserved for guest carts; unused. |
 | (owner) | `CHECK (user_id IS NOT NULL OR cart_token IS NOT NULL)` |
 | status | `active`, `converted`, `abandoned`; default `active` |
 | currency | default `INR` |
-| | **at most one `active` cart per user** (partial unique index `uq_carts_active_user_id`) |
+| | **at most one `active` cart per user** (partial unique index `uq_carts_active_user_id`). Created lazily on the first item. |
 
 | cart_items | Rules |
 |---|---|
 | cart_id (CASCADE), variant_id (RESTRICT) | unique together |
-| quantity | `> 0` |
+| quantity | `1..MAX_QUANTITY_PER_ITEM` (setting, default **10**, allowed 1–10). DB CHECK `quantity BETWEEN 1 AND 10` is the backstop. |
+| added_price_amount | bigint `>= 0`: the unit price when the line was **first added**. Used **only** for the `price_changed` flag; changing the quantity keeps it. |
 
-- Carts do **not** reserve stock. Prices are always re-read from the variant and never trusted from the client.
+- Carts do **not** reserve stock. **Prices are always live** from the variant (confirmed 2026-12-09) and never trusted from the client.
+- The quantity limit applies per item **per order**; checkout must enforce it again.
 
 ### orders / order_items
 **Order numbers (confirmed 2026-12-09):** `ORD-YYYY-NNNNNN`. The DB default comes from `next_order_number()` (migration `0001`):
@@ -348,6 +350,29 @@ Sign-up and sign-in are the same flow. No passwords. The response never reveals 
 - **SMS (deferred):** the `sms` channel, `SmsOtpRequest`/`SmsOtpVerify` schemas and `SMS_PROVIDER` (`disabled` by default) are in place, but **no SMS route is exposed**. Adding MSG91 means an `SmsSender` for MSG91 with a DLT entity ID and template, plus `/auth/otp/sms/request` and `/verify`. The personal Jio SIM gateway was rejected for production (TRAI/DLT rules and reliability).
 - *Open before launch:* per-IP rate limiting for OTP requests (Redis), on top of the per-address limits.
 
+### Cart (sign-in required)
+All routes need `Authorization: Bearer`; without it they return `401` `unauthenticated`. Every route returns the **whole cart** (`CartOut`), so clients just re-render.
+- `GET /api/v1/cart` returns the cart. An empty cart is returned without creating any row.
+- `PUT /api/v1/cart/items/{variant_id} {quantity}` **sets** the quantity (not a delta) and adds the line if missing. Idempotent and safe to retry; "add to cart" sends `current + 1`.
+  - `quantity` must be 1–10 by schema, otherwise `422` `validation_error`. Above `MAX_QUANTITY_PER_ITEM`: `422` `quantity_limit_exceeded` with `meta.max_quantity`.
+  - The variant must be sellable (active, not deleted, product visible), otherwise `404` `variant_not_found`. Quantity above available stock: `409` `insufficient_stock` with `meta.available`.
+  - To remove an item, use DELETE (quantity 0 is invalid).
+- `DELETE /api/v1/cart/items/{variant_id}` removes the line. It is idempotent (removing an absent item returns `200`).
+- **CartOut:**
+  - `items[]`: `variant_id`, `product_id`, `product_slug`, `product_title`, `variant_name`, `sku`, `options` and `quantity`.
+  - Each item also has live `unit_price`, `added_unit_price`, `price_changed`, `line_total`, `gst_included`, `available_quantity`, `max_quantity` = min(limit, available), and `status`.
+  - Top level: `item_count`, `max_quantity_per_item`, `can_checkout` and `delivery` (`free` | `charged` | `none`).
+  - `summary`: `subtotal`, `delivery_charge`, `total`, `gst_included`, `free_delivery_threshold` and `amount_to_free_delivery`.
+- **Line `status`:**
+  - `ok`
+  - `insufficient_stock` (quantity > available)
+  - `out_of_stock` (available = 0)
+  - `unavailable` (variant or product hidden or deleted)
+  - **Only `ok` lines count toward the summary.** `can_checkout` = at least one line and every line `ok`. Unavailable lines stay visible so the user can remove them.
+- **Summary rules:**
+  - Delivery: ₹49 below ₹499, otherwise free. It is 0 when there are no `ok` lines.
+  - `gst_included` = line GST + delivery GST at the principal line's rate (§3 GST). Shown as one total; the CGST/SGST/IGST split happens at checkout once the address is known.
+
 ### Catalog (public, no auth)
 - `GET /api/v1/products?limit=20&cursor=…` returns `{"data": [ProductListItem], "next_cursor": str | null}`.
   - Sorted newest first. Keyset pagination on `(created_at, id)`. `limit` is 1–100 (default 20).
@@ -434,6 +459,17 @@ Sign-up and sign-in are the same flow. No passwords. The response never reveals 
 ---
 
 ## 7. Progress & Decisions Log
+
+- **2026-12-09**: Cart built:
+  - `GET /api/v1/cart`, plus `PUT` and `DELETE /api/v1/cart/items/{variant_id}`.
+  - Migration `0005`: `cart_items.added_price_amount` and CHECKs for quantity ≤ 10 and a non-negative added price.
+  - `MAX_QUANTITY_PER_ITEM` setting.
+  - Catalog visibility/stock expressions are now shared (`AVAILABLE_QUANTITY`, `SELLABLE_VARIANT`, `VISIBLE_PRODUCT`).
+- **2026-12-09**: **Confirmed** cart rules:
+  - **Sign-in required**, with no guest carts and no merge for now.
+  - **Live prices** with a `price_changed` flag.
+  - Max quantity per item is "5 or 10", so it is implemented as a setting defaulting to **10**. Set `MAX_QUANTITY_PER_ITEM=5` to switch.
+- **2026-12-09**: `CLAUDE.md` and `.env.example` aligned with email OTP (`EMAIL_PROVIDER`, SMTP settings, `SMS_PROVIDER=disabled`).
 
 - **2026-12-09**: Email OTP built. Migration `0004`:
   - `users.phone` optional, plus `CHECK has_identity`.

@@ -1,6 +1,14 @@
 import uuid
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, UniqueConstraint, text
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    String,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import (
@@ -47,6 +55,8 @@ class CartItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("cart_id", "variant_id"),
         CheckConstraint("quantity > 0", name="quantity_positive"),
+        CheckConstraint("quantity <= 10", name="quantity_within_limit"),  # setting max is <= 10
+        CheckConstraint("added_price_amount >= 0", name="added_price_non_negative"),
     )
 
     cart_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("carts.id", ondelete="CASCADE"))
@@ -54,5 +64,7 @@ class CartItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ForeignKey("product_variants.id", ondelete="RESTRICT"), index=True
     )
     quantity: Mapped[int]
+    # Unit price when first added; only used to flag "price changed". Totals use live prices.
+    added_price_amount: Mapped[int] = mapped_column(BigInteger)
 
     cart: Mapped[Cart] = relationship(back_populates="items", lazy="raise")

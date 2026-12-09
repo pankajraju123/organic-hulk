@@ -1,6 +1,189 @@
 {
   "components": {
     "schemas": {
+      "CartItemOut": {
+        "additionalProperties": false,
+        "properties": {
+          "added_unit_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Unit price when first added to the cart."
+          },
+          "available_quantity": {
+            "title": "Available Quantity",
+            "type": "integer"
+          },
+          "gst_included": {
+            "$ref": "#/components/schemas/Money",
+            "description": "GST contained in line_total."
+          },
+          "line_total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "max_quantity": {
+            "description": "Highest quantity that can be set right now.",
+            "title": "Max Quantity",
+            "type": "integer"
+          },
+          "options": {
+            "additionalProperties": true,
+            "title": "Options",
+            "type": "object"
+          },
+          "price_changed": {
+            "description": "True if the live price differs from when added.",
+            "title": "Price Changed",
+            "type": "boolean"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "product_slug": {
+            "title": "Product Slug",
+            "type": "string"
+          },
+          "product_title": {
+            "title": "Product Title",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "sku": {
+            "title": "Sku",
+            "type": "string"
+          },
+          "status": {
+            "description": "Only `ok` lines count towards totals and checkout.",
+            "enum": [
+              "ok",
+              "insufficient_stock",
+              "out_of_stock",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unit_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Live GST-inclusive unit price."
+          },
+          "variant_id": {
+            "format": "uuid",
+            "title": "Variant Id",
+            "type": "string"
+          },
+          "variant_name": {
+            "title": "Variant Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "variant_id",
+          "product_id",
+          "product_slug",
+          "product_title",
+          "variant_name",
+          "sku",
+          "options",
+          "quantity",
+          "unit_price",
+          "added_unit_price",
+          "price_changed",
+          "line_total",
+          "gst_included",
+          "available_quantity",
+          "max_quantity",
+          "status"
+        ],
+        "title": "CartItemOut",
+        "type": "object"
+      },
+      "CartOut": {
+        "additionalProperties": false,
+        "properties": {
+          "can_checkout": {
+            "description": "True when there are items and every line is `ok`.",
+            "title": "Can Checkout",
+            "type": "boolean"
+          },
+          "delivery": {
+            "default": "none",
+            "enum": [
+              "free",
+              "charged",
+              "none"
+            ],
+            "title": "Delivery",
+            "type": "string"
+          },
+          "item_count": {
+            "description": "Sum of quantities across all lines.",
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CartItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "max_quantity_per_item": {
+            "title": "Max Quantity Per Item",
+            "type": "integer"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/CartSummary"
+          }
+        },
+        "required": [
+          "items",
+          "item_count",
+          "max_quantity_per_item",
+          "can_checkout",
+          "summary"
+        ],
+        "title": "CartOut",
+        "type": "object"
+      },
+      "CartSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_to_free_delivery": {
+            "$ref": "#/components/schemas/Money",
+            "description": "0 when delivery is already free."
+          },
+          "delivery_charge": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "free_delivery_threshold": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "gst_included": {
+            "$ref": "#/components/schemas/Money",
+            "description": "GST inside total (lines + delivery)."
+          },
+          "subtotal": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Money"
+          }
+        },
+        "required": [
+          "subtotal",
+          "delivery_charge",
+          "total",
+          "gst_included",
+          "free_delivery_threshold",
+          "amount_to_free_delivery"
+        ],
+        "title": "CartSummary",
+        "type": "object"
+      },
       "EmailOtpRequest": {
         "additionalProperties": false,
         "properties": {
@@ -423,6 +606,23 @@
           "refresh_token"
         ],
         "title": "RefreshRequest",
+        "type": "object"
+      },
+      "SetQuantity": {
+        "additionalProperties": false,
+        "properties": {
+          "quantity": {
+            "description": "Absolute quantity (not a delta).",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "quantity"
+        ],
+        "title": "SetQuantity",
         "type": "object"
       },
       "SignInResponse": {
@@ -858,6 +1058,216 @@
         "summary": "Rotate the refresh token and get a new access token",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/cart": {
+      "get": {
+        "operationId": "get_cart_api_v1_cart_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`unauthenticated` or `token_expired`."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`account_disabled`."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "The signed-in user's cart",
+        "tags": [
+          "cart"
+        ]
+      }
+    },
+    "/api/v1/cart/items/{variant_id}": {
+      "delete": {
+        "operationId": "remove_item_api_v1_cart_items__variant_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "variant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Variant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`unauthenticated` or `token_expired`."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`account_disabled`."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`validation_error` (bad variant id)."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove an item (no-op if absent). Idempotent.",
+        "tags": [
+          "cart"
+        ]
+      },
+      "put": {
+        "operationId": "set_item_api_v1_cart_items__variant_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "variant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Variant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetQuantity"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`unauthenticated` or `token_expired`."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`account_disabled`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`variant_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`insufficient_stock` (`meta.available`)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`validation_error` or `quantity_limit_exceeded` (`meta.max_quantity`)."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set an item's quantity (adds it if missing). Idempotent.",
+        "tags": [
+          "cart"
         ]
       }
     },
