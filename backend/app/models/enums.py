@@ -21,12 +21,23 @@ class CartStatus(StrEnum):
 
 
 class OrderStatus(StrEnum):
-    PENDING_PAYMENT = "pending_payment"
+    PENDING_PAYMENT = "pending_payment"  # online: awaiting Razorpay
+    CONFIRMED = "confirmed"  # COD: accepted at placement, cash collected on delivery
     PAID = "paid"
     FULFILLED = "fulfilled"
     CANCELLED = "cancelled"
     REFUNDED = "refunded"
     PARTIALLY_REFUNDED = "partially_refunded"
+
+
+class PaymentMethod(StrEnum):
+    ONLINE = "online"  # Razorpay: UPI, cards, netbanking, wallets
+    COD = "cod"
+
+
+class PaymentProvider(StrEnum):
+    RAZORPAY = "razorpay"
+    COD = "cod"  # cash collected by the courier; no external gateway
 
 
 class PaymentStatus(StrEnum):

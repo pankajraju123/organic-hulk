@@ -11,6 +11,7 @@ This is the authoritative reference for the product-selling platform. If code an
 | Host OS | Ubuntu 24.04 LTS | Docker Engine + Compose plugin |
 | Backend API | **FastAPI** (Python 3.12) | Pydantic v2 (strict), async SQLAlchemy 2.x, Alembic |
 | Background jobs | arq (Redis-backed) | Webhook processing, reservation expiry, emails |
+| Payments | **Razorpay** + **Cash on Delivery** | India only. Razorpay covers UPI, cards, netbanking and wallets, with amounts in paise. Uses Razorpay Orders API, Checkout (`razorpay_flutter` and web `checkout.js`) and webhooks. |
 | Database | **PostgreSQL 16** | Single source of truth for all state |
 | Cache / queues | **Redis 7** | Rate limits, job queue, short-lived caches. Never the only copy of business data. |
 | Web frontend | Next.js (TypeScript) | Types generated from OpenAPI (`openapi-typescript`) |
@@ -85,12 +86,29 @@ Conventions for all tables:
 - Soft-delete (`deleted_at`) applies only to `products` and `product_variants`. Everything else is never deleted or is hard-deleted by policy.
 - ORM relationships use `lazy="raise"`: load related rows explicitly (`selectinload`). Implicit lazy loads are an error under async.
 
-### GST (confirmed 2026-12-09)
-- **All prices include GST.** `price_amount` and `unit_price_amount` are what the customer pays per unit.
-- The GST rate lives on the product (`products.gst_rate_bps`, basis points: `1800` = 18%) with an optional `hsn_code`. Both are **snapshotted** onto each order item.
-- Included tax per line = `round_half_up(line_total_amount × gst_rate_bps / (10000 + gst_rate_bps))`, in paise. `orders.tax_amount` = the sum of the line taxes.
-- `total_amount = subtotal_amount + shipping_amount` (enforced by `CHECK`). Tax is **never added on top**; it is the GST portion already inside the subtotal.
-- *Not yet decided:* the CGST/SGST vs IGST split (needs the seller and shipping states) and GST on shipping. Confirm these before building invoices.
+### GST: India, single seller, Meesho-style (confirmed 2026-12-09)
+**Business model: single seller** with one GSTIN (not a marketplace: no sellers table and no TCS). Like Meesho, customers see **one GST-inclusive price**, and the tax is worked out of it.
+
+- **All prices include GST.** `price_amount` and `unit_price_amount` are what the customer pays per unit. Rates are in basis points (`1800` = 18%).
+- **Rate per product:** `products.gst_rate_bps` plus an optional `hsn_code`.
+  - Optional **price slab** (`gst_slab_threshold_amount` + `gst_rate_above_slab_bps`), as used for apparel and footwear.
+  - Example: 5% when a piece's taxable value is ≤ ₹2,500, else 18%. Set `gst_rate_bps = 500`, `gst_slab_threshold_amount = 250000`, `gst_rate_above_slab_bps = 1800`.
+  - The slab compares the **taxable value at the base rate** (`unit_price / (1 + base rate)`) with the threshold. Rates are data, not code: verify them with your CA.
+- **Line tax** = `round_half_up(line_total × rate / (10000 + rate))` paise, using the effective (post-slab) rate. The rate, HSN and tax are **snapshotted** on the order item.
+- **Place of supply** = the delivery address state (2-digit GST state code, e.g. `29` Karnataka, `27` Maharashtra). The seller state comes from the `SELLER_STATE_CODE` setting and is snapshotted on the order.
+  - **Intra-state** (same state): CGST + SGST, half each. The odd paisa goes to SGST.
+  - **Inter-state**: IGST only.
+  - The DB enforces this with `CHECK`s, on lines and on the order.
+- **Delivery charge (confirmed 2026-12-09):**
+  - **Free** when the GST-inclusive subtotal is **≥ `FREE_DELIVERY_THRESHOLD_AMOUNT`**. Otherwise a flat `DELIVERY_CHARGE_AMOUNT` applies.
+  - Both are settings in paise, and the current values (₹499 / ₹49) are **provisional**.
+  - The fee is GST-inclusive. Delivery is part of a composite supply, so it is taxed at the **principal line's rate**: the highest `line_total_amount`, with ties going to the higher rate.
+  - It is stored as `shipping_gst_rate_bps` and `shipping_tax_amount` and split the same way as the lines.
+- **Order totals:** `total = subtotal + shipping` (tax is never added on top).
+  - `tax_amount` = Σ line tax + shipping tax.
+  - `cgst_amount + sgst_amount + igst_amount = tax_amount`.
+- Executable rules live in `backend/app/services/gst.py` (pure functions, unit-tested).
+- *Later (invoice task):* the GST tax-invoice number series (≤ 16 chars, unique per financial year) and the invoice PDF.
 
 ### users
 | Field | Type | Rules |
@@ -110,7 +128,9 @@ Conventions for all tables:
 | description | text null | |
 | status | `draft`, `active`, `archived` | default `draft`; only `active` is visible to customers |
 | hsn_code | varchar(8) null | `^[0-9]{4,8}$` |
-| gst_rate_bps | int | required, `0..10000` |
+| gst_rate_bps | int | required, `0..10000`; the base rate |
+| gst_slab_threshold_amount | bigint null | paise per unit (taxable value); `> 0` |
+| gst_rate_above_slab_bps | int null | `0..10000`; set **together** with the threshold, or neither |
 | deleted_at | timestamptz null | |
 
 ### product_variants
@@ -136,7 +156,8 @@ One row per variant (single warehouse for now).
 
 - `available = on_hand - reserved` (computed, never stored).
 - All changes use `SELECT ... FOR UPDATE` on the row inside a transaction.
-- Stock is **reserved** when an order is placed (`pending_payment`). It is **committed** (`on_hand -= qty`, `reserved -= qty`) when payment succeeds, and **released** on cancel, payment failure or expiry.
+- **Online (Razorpay):** stock is **reserved** when the order is placed (`pending_payment`). It is **committed** (`on_hand -= qty`, `reserved -= qty`) when payment succeeds, and **released** on cancel, payment failure or expiry.
+- **COD:** stock is **committed at placement** (`confirmed`) and returned (`on_hand += qty`) if the order is cancelled or comes back undelivered.
 
 ### carts / cart_items
 **Guest checkout (confirmed 2026-12-09):** guests may build a cart, but **placing an order requires sign-in**. A guest cart is merged into the user's cart on sign-in.
@@ -167,10 +188,14 @@ One row per variant (single warehouse for now).
 |---|---|
 | number | varchar(32), unique, DB-generated (see above) |
 | user_id | FK → users (RESTRICT), **required** (sign-in needed to order), indexed |
-| status | see state machine below; default `pending_payment` |
+| status | see state machine below; default `pending_payment` (online), set to `confirmed` for COD |
+| payment_method | `online` (Razorpay) or `cod`; required |
 | subtotal_amount | bigint, sum of GST-inclusive `line_total_amount` |
-| tax_amount | bigint, GST **included** in the subtotal (`<= subtotal_amount`) |
-| shipping_amount | bigint, default 0 |
+| shipping_amount | bigint, default 0; the delivery charge (GST-inclusive), 0 at or above the free-delivery threshold |
+| tax_amount | bigint, **all** GST included in the total (lines + shipping), `<= subtotal + shipping` |
+| shipping_tax_amount, shipping_gst_rate_bps | GST inside `shipping_amount`, at the principal line's rate |
+| cgst_amount, sgst_amount, igst_amount | sum = `tax_amount`. Intra-state means IGST = 0; inter-state means CGST = SGST = 0. |
+| seller_state_code, place_of_supply_state_code | 2-digit GST state codes. Seller state is snapshotted from settings; place of supply is the delivery state. |
 | total_amount | bigint, `= subtotal_amount + shipping_amount` (CHECK) |
 | (all amounts) | `>= 0`, paise |
 | currency | default `INR` |
@@ -182,30 +207,47 @@ One row per variant (single warehouse for now).
 | order_items | Rules |
 |---|---|
 | order_id (CASCADE), variant_id (RESTRICT) | both indexed |
-| sku, title, unit_price_amount, gst_rate_bps | **snapshotted** at order time and immutable. `title` = product title + variant name. |
+| sku, title, unit_price_amount, hsn_code, gst_rate_bps | **snapshotted** at order time and immutable. `title` = product title + variant name. `gst_rate_bps` is the effective rate after any slab. |
 | quantity | `> 0` |
 | line_total_amount | `= unit_price_amount * quantity` (CHECK) |
 | tax_amount | GST included in the line, `0..line_total_amount` |
+| cgst_amount, sgst_amount, igst_amount | sum = `tax_amount` |
 
 **Order state machine** (transitions only through the service layer):
 ```
+Online (Razorpay):
 pending_payment → paid → fulfilled → (refunded | partially_refunded)
 pending_payment → cancelled            (user cancel / payment failed / reservation expired)
 paid            → cancelled → refunded
+
+Cash on Delivery:
+confirmed → fulfilled                  (delivered; the COD payment is marked succeeded when cash is collected)
+confirmed → cancelled                  (user/admin cancel before dispatch, or returned undelivered)
 ```
 
 ### payments
 | Field | Type | Rules |
 |---|---|---|
 | order_id | FK → orders (RESTRICT), indexed | an order can have multiple attempts |
-| provider | varchar(32) | e.g. `razorpay` (provider not yet chosen) |
-| provider_payment_id | varchar(255) null | unique per `(provider, provider_payment_id)`; null until the provider assigns one |
+| provider | `razorpay` or `cod` | |
+| provider_order_id | varchar(255) null | Razorpay `order_…`, unique per provider. Created server-side before Checkout opens. |
+| provider_payment_id | varchar(255) null | Razorpay `pay_…`, unique per provider; null until the customer pays |
 | status | `requires_action`, `processing`, `succeeded`, `failed`, `refunded`, `partially_refunded` | default `processing` |
 | amount | bigint `> 0` | paise; must equal the order total at creation |
 | currency | | default `INR` |
 | raw_last_event | jsonb null | |
 
 - The **webhook is authoritative** for payment status. A client-side "success" callback never marks an order paid.
+- **Razorpay flow:**
+  1. The server creates a Razorpay Order with the `amount` in paise, `currency` INR and our order `number` as the `receipt`.
+  2. The app opens Checkout with that `order_id`.
+  3. The client sends back `razorpay_order_id`, `razorpay_payment_id` and `razorpay_signature`. The server verifies the HMAC-SHA256 of `order_id|payment_id` with the key secret. This is only for showing a quick "processing" state.
+  4. The `payment.captured` / `order.paid` webhook marks the payment `succeeded` and the order `paid`. Payments are auto-captured.
+- **COD:**
+  - A `payments` row with `provider = cod` and `status = processing` is created at placement.
+  - It is marked `succeeded` when the courier remits the cash, or `failed` if the order comes back undelivered.
+  - COD fee: none.
+- Secrets `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` live only in `.env`. Only the key ID is ever sent to clients.
 
 ### webhook_events (inbound)
 | Field | Type | Rules |
@@ -221,6 +263,8 @@ paid            → cancelled → refunded
 | last_error | text null | |
 
 Flow: verify the signature, insert the row (a duplicate returns 200 and does nothing), enqueue an arq job, return `200` fast. The job is idempotent and safe to retry.
+
+**Razorpay specifics:** the signature is `X-Razorpay-Signature`, an HMAC-SHA256 of the **raw** request body with the webhook secret. `provider_event_id` comes from the `X-Razorpay-Event-Id` header, which is the dedupe key.
 
 ### idempotency_keys
 Storage for the `Idempotency-Key` rules in §4.
@@ -320,6 +364,20 @@ Storage for the `Idempotency-Key` rules in §4.
 
 ## 7. Progress & Decisions Log
 
+- **2026-12-09**: Migration `0002`:
+  - Product GST price slab.
+  - CGST/SGST/IGST split and HSN snapshot on order items.
+  - Shipping GST, seller and place-of-supply state codes, `payment_method` and the `confirmed` status on orders.
+  - `provider` restricted to `razorpay`/`cod` and Razorpay `provider_order_id` on payments.
+  - Hand-written CHECKs, with a test asserting DB and model CHECK names match.
+  - `app/services/gst.py` holds the pure GST/delivery maths.
+- **2026-12-09**: **Confirmed** delivery charge: free at or above a subtotal threshold, a flat fee below it. Values are settings, and ₹499 / ₹49 are **provisional** until the owner confirms. Delivery GST uses the principal line's rate.
+- **2026-12-09**: **Confirmed** payments: **Razorpay** (UPI, cards, netbanking, wallets) + **Cash on Delivery**. COD orders start `confirmed` and commit stock at placement.
+- **2026-12-09**: **Confirmed** GST "like Meesho" for a **single seller**:
+  - Prices are GST-inclusive, with a per-product rate and an optional price slab (apparel style).
+  - Tax is split CGST+SGST vs IGST by place of supply.
+  - No marketplace and no TCS.
+
 - **2026-12-09**: Database layer added:
   - Async SQLAlchemy 2.0 models for all §3 entities plus `idempotency_keys`.
   - Alembic is configured (async `env.py`, ruff post-write hooks). Migration `0001` creates the core schema, `order_number_seq` and `next_order_number()`.
@@ -331,7 +389,7 @@ Storage for the `Idempotency-Key` rules in §4.
   - Emails are stored lowercased in `varchar` with a `CHECK` (instead of `citext`, so no extension is needed).
   - IDs are app-generated UUIDv7.
   - Order-number year uses Asia/Kolkata.
-  - Open items: CGST/SGST/IGST split and GST on shipping.
+  - Open items at the time (since resolved): CGST/SGST/IGST split and GST on shipping.
 - **2026-12-09**: **Confirmed** order numbers: `ORD-YYYY-NNNNNN`, one continuous sequence, never reset yearly.
 - **2026-12-09**: **Confirmed** guest checkout: guest carts are allowed (`cart_token`), and placing an order requires sign-in.
 - **2026-12-09**: **Confirmed** GST: prices include GST. GST is calculated per line and stored on `order_items.tax_amount` and `orders.tax_amount`. Total = subtotal + shipping.

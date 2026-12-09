@@ -15,8 +15,10 @@ import asyncpg
 import pytest
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import CheckConstraint
 from sqlalchemy.engine import make_url
 
+from app.models import Base
 from tests.conftest import REAL_DATABASE_URL
 
 pytestmark = pytest.mark.db
@@ -91,12 +93,32 @@ def _public_tables(dsn: str) -> set[str]:
     return {r["tablename"] for r in rows}
 
 
+def _model_check_names() -> set[str]:
+    """CHECK constraint names the models declare (naming convention already applied)."""
+    return {
+        str(constraint.name)
+        for table in Base.metadata.tables.values()
+        for constraint in table.constraints
+        if isinstance(constraint, CheckConstraint)
+    }
+
+
 def test_upgrade_head_then_downgrade_base_leaves_clean_db(temp_database: TempDatabase) -> None:
     cfg, dsn = temp_database
 
     command.upgrade(cfg, "head")
     assert _public_tables(dsn) == EXPECTED_TABLES
     command.check(cfg)  # models and migrations agree (raises on any autogenerate diff)
+
+    # alembic check ignores CHECK constraints, so compare them by name.
+    db_checks = _run(
+        _fetch(
+            dsn,
+            "SELECT conname FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace "
+            "WHERE n.nspname = 'public' AND c.contype = 'c'",
+        )
+    )
+    assert {r["conname"] for r in db_checks} == _model_check_names()
 
     command.downgrade(cfg, "base")
     assert _public_tables(dsn) == {"alembic_version"}  # alembic's own (now empty) table
@@ -130,13 +152,24 @@ def test_order_number_and_money_constraints(temp_database: TempDatabase) -> None
                 "VALUES ('a@example.com', 'x', 'A') RETURNING id"
             )
             insert_order = (
-                "INSERT INTO orders (user_id, subtotal_amount, tax_amount, shipping_amount, "
-                "total_amount, shipping_address, idempotency_key) "
-                "VALUES ($1, $2, $3, $4, $5, '{}', $6) RETURNING number, currency"
+                "INSERT INTO orders (user_id, payment_method, subtotal_amount, shipping_amount, "
+                "total_amount, tax_amount, shipping_tax_amount, shipping_gst_rate_bps, "
+                "cgst_amount, sgst_amount, igst_amount, seller_state_code, "
+                "place_of_supply_state_code, shipping_address, idempotency_key) "
+                "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, '{}', $14) "
+                "RETURNING number, currency, status"
             )
-            # ₹1,180.00 incl. 18% GST (₹180.00 = 18000 paise) + ₹50.00 shipping.
-            first = await conn.fetchrow(insert_order, user_id, 118000, 18000, 5000, 123000, "k1")
-            second = await conn.fetchrow(insert_order, user_id, 118000, 18000, 0, 118000, "k2")
+            # Intra-state COD: ₹1,180.00 incl. 18% GST (₹180.00) + ₹49.00 delivery incl.
+            # ₹7.47 GST -> tax 18747 split CGST 9373 + SGST 9374.
+            first = await conn.fetchrow(
+                insert_order, user_id, "cod", 118000, 4900, 122900,
+                18747, 747, 1800, 9373, 9374, 0, "29", "29", "k1",
+            )  # fmt: skip
+            # Inter-state online order above the free-delivery threshold: all IGST.
+            second = await conn.fetchrow(
+                insert_order, user_id, "online", 118000, 0, 118000,
+                18000, 0, 0, 0, 0, 18000, "29", "27", "k2",
+            )  # fmt: skip
 
             assert re.fullmatch(r"ORD-\d{4}-\d{6}", first["number"])
             assert first["currency"] == "INR"
@@ -144,7 +177,22 @@ def test_order_number_and_money_constraints(temp_database: TempDatabase) -> None
 
             # GST-inclusive: total must equal subtotal + shipping (tax is NOT added).
             with pytest.raises(asyncpg.CheckViolationError):
-                await conn.execute(insert_order, user_id, 118000, 18000, 0, 136000, "k3")
+                await conn.execute(
+                    insert_order, user_id, "online", 118000, 0, 136000,
+                    18000, 0, 0, 0, 0, 18000, "29", "27", "k3",
+                )  # fmt: skip
+            # Inter-state order must not carry CGST/SGST.
+            with pytest.raises(asyncpg.CheckViolationError):
+                await conn.execute(
+                    insert_order, user_id, "online", 118000, 0, 118000,
+                    18000, 0, 0, 9000, 9000, 0, "29", "27", "k4",
+                )  # fmt: skip
+            # Unknown payment method is rejected.
+            with pytest.raises(asyncpg.CheckViolationError):
+                await conn.execute(
+                    insert_order, user_id, "upi_direct", 118000, 0, 118000,
+                    18000, 0, 0, 0, 0, 18000, "29", "27", "k5",
+                )  # fmt: skip
             with pytest.raises(asyncpg.CheckViolationError):
                 await conn.execute(
                     "INSERT INTO users (email, password_hash, full_name) "

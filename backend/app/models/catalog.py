@@ -22,6 +22,14 @@ class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         enum_check("status", ProductStatus),
         CheckConstraint("gst_rate_bps BETWEEN 0 AND 10000", name="gst_rate_bps_range"),
         CheckConstraint("hsn_code ~ '^[0-9]{4,8}$'", name="hsn_code_format"),
+        CheckConstraint(
+            "gst_rate_above_slab_bps BETWEEN 0 AND 10000", name="gst_rate_above_slab_bps_range"
+        ),
+        CheckConstraint("gst_slab_threshold_amount > 0", name="gst_slab_threshold_positive"),
+        CheckConstraint(
+            "(gst_slab_threshold_amount IS NULL) = (gst_rate_above_slab_bps IS NULL)",
+            name="gst_slab_both_or_neither",
+        ),
     )
 
     slug: Mapped[str] = mapped_column(String(200), unique=True)
@@ -32,6 +40,10 @@ class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     hsn_code: Mapped[str | None] = mapped_column(String(8))
     gst_rate_bps: Mapped[int]  # GST rate in basis points: 1800 = 18%. Prices include GST.
+    # Optional price-based slab (e.g. apparel: 5% up to ₹2,500/piece taxable value, else 18%).
+    # Unit taxable value (at gst_rate_bps) above the threshold -> gst_rate_above_slab_bps.
+    gst_slab_threshold_amount: Mapped[int | None] = mapped_column(BigInteger)  # paise, per unit
+    gst_rate_above_slab_bps: Mapped[int | None]
     deleted_at: Mapped[datetime | None]
 
     variants: Mapped[list["ProductVariant"]] = relationship(back_populates="product", lazy="raise")

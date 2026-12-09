@@ -13,25 +13,53 @@ from app.db.base import (
     currency_column,
     enum_check,
 )
-from app.models.enums import OrderStatus
+from app.models.enums import OrderStatus, PaymentMethod
 
 # Created by migration 0001: 'ORD-' || IST year || '-' || zero-padded (min 6) global sequence.
 ORDER_NUMBER_DEFAULT = text("next_order_number()")
 
 
 class Order(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Prices are GST-inclusive: total = subtotal + shipping; tax_amount is the GST included."""
+    """Prices are GST-inclusive: total = subtotal + shipping; tax_amount is the GST included.
+
+    tax_amount = sum of line taxes + shipping_tax_amount, split into CGST+SGST (intra-state)
+    or IGST (inter-state) by comparing place_of_supply_state_code with seller_state_code.
+    """
 
     __tablename__ = "orders"
     __table_args__ = (
         enum_check("status", OrderStatus),
+        enum_check("payment_method", PaymentMethod),
         currency_check(),
         UniqueConstraint("user_id", "idempotency_key"),
         CheckConstraint(
             "subtotal_amount >= 0 AND tax_amount >= 0 AND shipping_amount >= 0",
             name="amounts_non_negative",
         ),
-        CheckConstraint("tax_amount <= subtotal_amount", name="tax_within_subtotal"),
+        CheckConstraint("tax_amount <= subtotal_amount + shipping_amount", name="tax_within_total"),
+        CheckConstraint(
+            "shipping_tax_amount BETWEEN 0 AND shipping_amount", name="shipping_tax_within_shipping"
+        ),
+        CheckConstraint(
+            "shipping_gst_rate_bps BETWEEN 0 AND 10000", name="shipping_gst_rate_bps_range"
+        ),
+        CheckConstraint(
+            "cgst_amount >= 0 AND sgst_amount >= 0 AND igst_amount >= 0",
+            name="gst_split_non_negative",
+        ),
+        CheckConstraint(
+            "cgst_amount + sgst_amount + igst_amount = tax_amount", name="gst_split_matches"
+        ),
+        CheckConstraint(
+            "(place_of_supply_state_code = seller_state_code AND igst_amount = 0)"
+            " OR (place_of_supply_state_code <> seller_state_code"
+            " AND cgst_amount = 0 AND sgst_amount = 0)",
+            name="gst_split_matches_supply_type",
+        ),
+        CheckConstraint(
+            "place_of_supply_state_code ~ '^[0-9]{2}$' AND seller_state_code ~ '^[0-9]{2}$'",
+            name="gst_state_codes_format",
+        ),
         CheckConstraint("total_amount = subtotal_amount + shipping_amount", name="total_matches"),
     )
 
@@ -46,10 +74,18 @@ class Order(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         default=OrderStatus.PENDING_PAYMENT,
         server_default=OrderStatus.PENDING_PAYMENT.value,
     )
+    payment_method: Mapped[str] = mapped_column(String(10))  # online (Razorpay) | cod
     subtotal_amount: Mapped[int] = mapped_column(BigInteger)  # sum of GST-inclusive lines
-    tax_amount: Mapped[int] = mapped_column(BigInteger)  # GST included in subtotal
     shipping_amount: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     total_amount: Mapped[int] = mapped_column(BigInteger)
+    tax_amount: Mapped[int] = mapped_column(BigInteger)  # all GST included in the total
+    shipping_tax_amount: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    shipping_gst_rate_bps: Mapped[int] = mapped_column(default=0, server_default="0")
+    cgst_amount: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    sgst_amount: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    igst_amount: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    seller_state_code: Mapped[str] = mapped_column(String(2))  # GST state code, snapshot
+    place_of_supply_state_code: Mapped[str] = mapped_column(String(2))  # delivery state
     currency: Mapped[str] = currency_column()
     shipping_address: Mapped[dict[str, Any]]
     billing_address: Mapped[dict[str, Any] | None]
@@ -73,6 +109,13 @@ class OrderItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ),
         CheckConstraint("gst_rate_bps BETWEEN 0 AND 10000", name="gst_rate_bps_range"),
         CheckConstraint("tax_amount BETWEEN 0 AND line_total_amount", name="tax_within_line"),
+        CheckConstraint(
+            "cgst_amount >= 0 AND sgst_amount >= 0 AND igst_amount >= 0",
+            name="gst_split_non_negative",
+        ),
+        CheckConstraint(
+            "cgst_amount + sgst_amount + igst_amount = tax_amount", name="gst_split_matches"
+        ),
     )
 
     order_id: Mapped[uuid.UUID] = mapped_column(
@@ -86,7 +129,11 @@ class OrderItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     unit_price_amount: Mapped[int] = mapped_column(BigInteger)  # paise, GST-inclusive
     quantity: Mapped[int]
     line_total_amount: Mapped[int] = mapped_column(BigInteger)
-    gst_rate_bps: Mapped[int]
+    hsn_code: Mapped[str | None] = mapped_column(String(8))  # snapshot for the tax invoice
+    gst_rate_bps: Mapped[int]  # effective rate after any price slab
     tax_amount: Mapped[int] = mapped_column(BigInteger)  # GST included in line_total
+    cgst_amount: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    sgst_amount: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    igst_amount: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
 
     order: Mapped[Order] = relationship(back_populates="items", lazy="raise")

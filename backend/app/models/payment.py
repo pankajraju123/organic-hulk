@@ -12,17 +12,22 @@ from app.db.base import (
     currency_column,
     enum_check,
 )
-from app.models.enums import PaymentStatus
+from app.models.enums import PaymentProvider, PaymentStatus
 
 
 class Payment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """One row per payment attempt. Status changes only via verified webhooks."""
+    """One row per payment attempt.
+
+    razorpay: status changes only via verified webhooks. cod: succeeded when cash is collected.
+    """
 
     __tablename__ = "payments"
     __table_args__ = (
         enum_check("status", PaymentStatus),
+        enum_check("provider", PaymentProvider),
         currency_check(),
         UniqueConstraint("provider", "provider_payment_id"),
+        UniqueConstraint("provider", "provider_order_id"),
         CheckConstraint("amount > 0", name="amount_positive"),
     )
 
@@ -30,7 +35,8 @@ class Payment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ForeignKey("orders.id", ondelete="RESTRICT"), index=True
     )
     provider: Mapped[str] = mapped_column(String(32))
-    provider_payment_id: Mapped[str | None] = mapped_column(String(255))
+    provider_order_id: Mapped[str | None] = mapped_column(String(255))  # Razorpay order_…
+    provider_payment_id: Mapped[str | None] = mapped_column(String(255))  # Razorpay pay_…
     status: Mapped[str] = mapped_column(
         String(30),
         default=PaymentStatus.PROCESSING,

@@ -14,6 +14,7 @@ Product-selling platform: a Flutter mobile app (iOS + Android, top priority) and
 - If a task changes architecture, DB entities or columns, API endpoints or schemas, the auth or payment flow, or a folder convention, **update `docs/source-of-truth.md` in the same task** and add a dated entry to its `## Progress & Decisions Log`.
 - If a request **conflicts** with the SOT, **stop and ask** before touching the SOT or the code.
 - Money is always integer **minor units** (paise for INR, cents for USD) with an explicit `currency`. The default currency is **INR (confirmed)**. Confirm with the owner before changing it.
+- India only, single seller. Prices are GST-inclusive, and GST is split CGST+SGST or IGST by place of supply (SOT §3 "GST"). Payments are Razorpay + COD.
 
 ## Non-negotiables
 - Make small, surgical edits. No unrequested rewrites, refactors, renames or dependency bumps.
@@ -21,6 +22,6 @@ Product-selling platform: a Flutter mobile app (iOS + Android, top priority) and
 - IDs are UUIDs. Timestamps are UTC.
 - All errors use the `{"error": {code, message, details, request_id}}` envelope.
 - `Idempotency-Key` is required on order, payment, cancel and refund POSTs.
-- Payment status changes only via verified, deduplicated webhooks.
+- Razorpay payment status changes only via verified, deduplicated webhooks (COD is settled on cash collection).
 - API changes regenerate `backend/openapi.json` in the same change. Never hand-edit generated clients.
 - Migrations are append-only. Every behavior change gets a test.
