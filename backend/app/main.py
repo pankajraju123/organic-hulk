@@ -4,11 +4,12 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.api.v1 import api_router
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.request_id import request_id_middleware
 from app.workers.expiry import sweep_forever
@@ -38,6 +39,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await app.state.engine.dispose()
 
 
+DEV_WEB_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+
+def cors_origins(settings: Settings) -> list[str]:
+    if settings.cors_allow_origins:
+        return settings.cors_allow_origins
+    return DEV_WEB_ORIGINS if settings.environment in ("local", "test") else []
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Product Selling API",
@@ -48,6 +58,17 @@ def create_app() -> FastAPI:
         redoc_url=None,
     )
     app.middleware("http")(request_id_middleware)
+    # The web app talks to the API server-side (BFF), so browsers rarely need this; it lets
+    # local tools on :3000 call the API directly. No cookies cross origins (Bearer only).
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins(get_settings()),
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"],
+        expose_headers=["X-Request-ID", "Idempotent-Replayed", "Retry-After"],
+        max_age=600,
+    )
     register_exception_handlers(app)
     app.include_router(api_router)
     return app

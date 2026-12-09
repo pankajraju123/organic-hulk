@@ -1,0 +1,187 @@
+@import "tailwindcss";
+
+/* Design tokens: docs/design-system.md (light + dark). Tailwind maps to these variables. */
+:root {
+  --bg-canvas: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-muted: #f1f3f5;
+  --bg-subtle: #f8f9fa;
+  --text-primary: #14181c;
+  --text-secondary: #4d555e;
+  --text-tertiary: #6b737c;
+  --text-link: #156338;
+  --border-subtle: #e4e7eb;
+  --border-strong: #858c94;
+  --focus: #175cd3;
+  --primary: #1a7a43;
+  --primary-hover: #156338;
+  --on-primary: #ffffff;
+  --accent: #f59e0b;
+  --on-accent: #14181c;
+  --price: #14181c;
+  --price-strike: #6b737c;
+
+  --ok-fg: #156338;
+  --ok-bg: #ecf8f0;
+  --ok-border: #a6ddba;
+  --warning-fg: #92400e;
+  --warning-bg: #fff7e6;
+  --warning-border: #ffd98a;
+  --error-fg: #b42318;
+  --error-bg: #fef3f2;
+  --error-border: #fecdca;
+  --info-fg: #175cd3;
+  --info-bg: #eff8ff;
+  --info-border: #b2ddff;
+  --neutral-fg: #4d555e;
+  --neutral-bg: #f1f3f5;
+  --neutral-border: #e4e7eb;
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg-canvas: #14181c;
+    --bg-surface: #23292f;
+    --bg-muted: #363d45;
+    --bg-subtle: #23292f;
+    --text-primary: #f1f3f5;
+    --text-secondary: #ced4da;
+    --text-tertiary: #858c94;
+    --text-link: #6fc593;
+    --border-subtle: #363d45;
+    --border-strong: #6b737c;
+    --focus: #84caff;
+    --primary: #6fc593;
+    --primary-hover: #a6ddba;
+    --on-primary: #0e3d24;
+    --accent: #fbb02d;
+    --price: #f1f3f5;
+    --price-strike: #858c94;
+
+    /* status: fg = 300 step, bg = 900 at 40% over surface, border = 700 step */
+    --ok-fg: #6fc593;
+    --ok-bg: rgb(14 61 36 / 0.4);
+    --ok-border: #156338;
+    --warning-fg: #ffc65c;
+    --warning-bg: rgb(120 53 15 / 0.4);
+    --warning-border: #b45309;
+    --error-fg: #fda29b;
+    --error-bg: rgb(122 39 26 / 0.4);
+    --error-border: #b42318;
+    --info-fg: #84caff;
+    --info-bg: rgb(25 65 133 / 0.4);
+    --info-border: #175cd3;
+    --neutral-fg: #ced4da;
+    --neutral-bg: rgb(20 24 28 / 0.4);
+    --neutral-border: #4d555e;
+
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-muted: var(--bg-muted);
+  --color-subtle: var(--bg-subtle);
+  --color-fg: var(--text-primary);
+  --color-fg-secondary: var(--text-secondary);
+  --color-fg-tertiary: var(--text-tertiary);
+  --color-link: var(--text-link);
+  --color-line: var(--border-subtle);
+  --color-line-strong: var(--border-strong);
+  --color-focus: var(--focus);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-price: var(--price);
+  --color-price-strike: var(--price-strike);
+  --color-ok: var(--ok-fg);
+  --color-ok-bg: var(--ok-bg);
+  --color-ok-line: var(--ok-border);
+  --color-warning: var(--warning-fg);
+  --color-warning-bg: var(--warning-bg);
+  --color-warning-line: var(--warning-border);
+  --color-error: var(--error-fg);
+  --color-error-bg: var(--error-bg);
+  --color-error-line: var(--error-border);
+  --color-info: var(--info-fg);
+  --color-info-bg: var(--info-bg);
+  --color-info-line: var(--info-border);
+  --color-neutral: var(--neutral-fg);
+  --color-neutral-bg: var(--neutral-bg);
+  --color-neutral-line: var(--neutral-border);
+
+  --font-sans: var(--font-noto-sans), "Noto Sans Devanagari", system-ui, sans-serif;
+
+  /* radius / elevation / motion tokens */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --shadow-e1: 0 1px 2px rgba(20, 24, 28, 0.08);
+  --shadow-e2: 0 4px 12px rgba(20, 24, 28, 0.12);
+  --shadow-e3: 0 12px 32px rgba(20, 24, 28, 0.16);
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}
+
+body {
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@utility btn {
+  @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-md px-5 font-semibold transition-colors duration-[120ms] ease-(--ease-standard) disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+@utility btn-primary {
+  @apply btn bg-primary text-on-primary hover:bg-primary-hover;
+}
+
+@utility btn-secondary {
+  @apply btn border border-line-strong bg-surface text-fg hover:bg-muted;
+}
+
+@utility btn-text {
+  @apply btn px-2 text-link hover:underline;
+}
+
+@utility card {
+  @apply rounded-lg border border-line bg-surface;
+}
+
+@utility input {
+  @apply min-h-12 w-full rounded-md border border-line-strong bg-surface px-3 text-base text-fg placeholder:text-fg-tertiary;
+}
+
+@utility label {
+  @apply mb-1 block text-sm font-medium text-fg-secondary;
+}
+
+@utility h1 {
+  @apply text-2xl leading-8 font-bold;
+}
+
+@utility h2 {
+  @apply text-xl leading-7 font-semibold;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

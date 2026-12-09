@@ -46,6 +46,12 @@ cd backend
 curl -s localhost:8000/api/v1/health    # 200 {"status":"ok",...} or 503 error envelope
 ```
 
+Sample catalog for local development (safe to re-run; only seeds an empty catalog):
+
+```bash
+.venv/bin/python -m app.seed
+```
+
 Interactive docs: http://127.0.0.1:8000/api/v1/docs (not `/docs`, which is 404).
 Spec: http://127.0.0.1:8000/api/v1/openapi.json
 

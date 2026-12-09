@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     redis_url: RedisDsn  # e.g. redis://:pass@localhost:6379/0
     default_currency: Literal["INR"] = "INR"  # SOT §3: INR confirmed, amounts in paise
     health_check_timeout_seconds: float = Field(default=2.0, gt=0, le=10)
+    # Browser origins allowed by CORS. Empty = local/test default (the Next.js dev server
+    # on :3000); staging/production get none unless set. JSON list in the env var.
+    cors_allow_origins: list[str] = Field(default_factory=list)
 
     # GST / delivery (SOT §3). Seller state 02 = Himachal Pradesh; checkout refuses if unset.
     seller_state_code: str | None = Field(default=None, pattern=r"^[0-9]{2}$")  # e.g. "29"

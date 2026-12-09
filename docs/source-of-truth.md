@@ -15,7 +15,7 @@ This is the authoritative reference for the product-selling platform. If code an
 | Payments | **Razorpay** + **Cash on Delivery** | India only. Razorpay covers UPI, cards, netbanking and wallets, with amounts in paise. Uses Razorpay Orders API, Checkout (`razorpay_flutter` and web `checkout.js`) and webhooks. **Local development and tests use a built-in simulated provider** (no Razorpay account, keys or KYC) behind the same payment-provider interface; see §3 "payments". |
 | Database | **PostgreSQL 16** | Single source of truth for all state |
 | Cache / queues | **Redis 7** | Rate limits, job queue, short-lived caches. Never the only copy of business data. |
-| Web frontend | Next.js (TypeScript) | Types generated from OpenAPI (`openapi-typescript`) |
+| Web frontend | **Next.js 16** (App Router, TypeScript, Tailwind CSS 4), backend-for-frontend | Types generated from `backend/openapi.json` (`openapi-typescript`, `npm run gen:api`). Cache Components on. See §4 "Web app". |
 | Mobile | **Flutter** (iOS + Android), **Riverpod** | Dio client generated from OpenAPI |
 | Local orchestration | Docker Compose | `db`, `redis`, `api`, `worker`, `web`. **Local-only:** published ports bind to `127.0.0.1`; `.env` is git-ignored, and only `.env.example` (placeholders) is committed. |
 | Language ban | **No PHP** anywhere in the project | |
@@ -59,9 +59,13 @@ This is the authoritative reference for the product-selling platform. If code an
 │   │   ├── api/v1/              # routers only: parse → call service → serialize
 │   │   └── workers/             # background loops (order expiry sweep)
 │   └── tests/
-├── web/
-│   ├── package.json
-│   └── src/ (app/, lib/api/ ← generated client)
+├── web/                         # Next.js storefront (BFF); see §4 "Web app"
+│   ├── package.json             # dev, build, lint, typecheck, gen:api
+│   ├── .env.example             # API_BASE_URL (server-side only)
+│   └── src/
+│       ├── app/                 # pages + api/ route handlers (auth, /api/v1 proxy)
+│       ├── components/          # client UI (cart, checkout, orders, …)
+│       └── lib/                 # api/schema.d.ts (generated), client/, server/, money
 └── mobile/
     ├── pubspec.yaml
     └── lib/
@@ -363,6 +367,8 @@ One code sent over one channel. **Only an HMAC of the code is stored**, keyed by
 - Every response includes an `X-Request-ID` header. It is echoed if the client sent one that matches `[A-Za-z0-9._-]{1,128}`; otherwise the server generates one.
 - `GET /api/v1/health`: no auth. Returns `200 {"status":"ok","checks":{"postgres":"ok","redis":"ok"}}`, or `503` `service_unavailable` with `details[].field` naming each unreachable dependency. Each check has a timeout of `HEALTH_CHECK_TIMEOUT_SECONDS` (default 2s).
 - Docs are served at `/api/v1/docs` and the live spec at `/api/v1/openapi.json`.
+- **CORS:** `CORS_ALLOW_ORIGINS` (a JSON list). If unset, `local`/`test` allow `http://localhost:3000` and `http://127.0.0.1:3000`, and staging/production allow none. Credentials are off (Bearer only); the allowed headers include `Idempotency-Key`, and `X-Request-ID`, `Idempotent-Replayed` and `Retry-After` are exposed. The web app calls the API server-side, so browsers rarely need CORS; this is for local tools on :3000.
+- **Dev seed:** `cd backend && .venv/bin/python -m app.seed` inserts 6 sample products (11 variants, prices in paise, GST rates incl. an apparel slab, stock incl. low and out-of-stock) **only when `products` is empty**, so it is safe to re-run. Refused outside `local`/`test`. The rates and HSN codes are sample data.
 
 ### Auth: email OTP (confirmed 2026-12-09; mobile OTP deferred)
 Sign-up and sign-in are the same flow. No passwords. The response never reveals whether an email already has an account.
@@ -385,9 +391,12 @@ Sign-up and sign-in are the same flow. No passwords. The response never reveals 
 **Session storage per client:**
 - **Mobile (Flutter):** keep both tokens in `flutter_secure_storage` (iOS Keychain, Android Keystore), never in SharedPreferences, logs or analytics. Send `Authorization: Bearer <access>`. On `401` `token_expired`, call `/auth/refresh` **once** (single-flight), store the new pair, and retry. On any other refresh `401`, sign out locally.
 - **Web (Next.js, backend-for-frontend):** the browser never sees tokens. Next.js server routes call this API and keep the tokens in cookies:
-  - Cookie attributes: `HttpOnly; Secure; SameSite=Lax; Path=/`. The refresh cookie is `SameSite=Strict` and scoped to the auth route path. `Max-Age` matches `expires_in` / `refresh_expires_in`.
+  - Cookies (as built): access `ps_at` (`HttpOnly; SameSite=Lax; Path=/`) and refresh `ps_rt` (`HttpOnly; SameSite=Strict; Path=/api`, so only the BFF route handlers ever receive it, including the proxy that refreshes).
+    - `Max-Age` is `expires_in − 30 s` (refresh before the API rejects it) / `refresh_expires_in`.
+    - `Secure` is on for production builds and off for `next dev` over `http://localhost`. Override with `COOKIE_SECURE`.
   - Server-side requests to the API attach the bearer token.
-  - State-changing BFF routes require same-origin requests (check `Origin`, plus `SameSite`).
+  - **Refresh is single-flight** per refresh token, and the result is reused for 30 s. Refresh tokens rotate and reuse revokes the whole sign-in, so parallel requests must share one refresh. A failed refresh clears both cookies.
+  - State-changing BFF routes require same-origin requests (`Origin` host must equal `Host`; otherwise `403` `forbidden`), plus `SameSite`.
   - The API itself sets no cookies and needs no CSRF handling.
 
 **Delivery (structured for more channels):** `app/services/otp_delivery.py` defines `OtpSender`, and the auth service is generic over `OtpChannel`. Only the sender and the user column (`email` / `phone`) differ per channel.
@@ -493,6 +502,23 @@ These are settings, so changing a value needs only `.env`.
   - `GET /api/v1/payments/simulated/{provider_order_id}` serves an HTML page with the order number, amount, status and three buttons (design-system tokens).
   - The buttons `POST …/{succeed|fail|cancel}`. Each builds the gateway's signed webhook (`payment.captured`, or `payment.failed` with `error_reason` `payment_failed` / `payment_cancelled`), delivers it through the **same** `handle_webhook` code path, and returns `303` back to the page.
 
+### Web app (Next.js storefront, `web/`)
+- **Run:** `cd web && npm run dev` serves http://localhost:3000 (the API must be on `API_BASE_URL`, default `http://127.0.0.1:8000`). Checks: `npm run lint`, `npm run typecheck`, `npm run build`. Regenerate API types after any spec change with `npm run gen:api`; never edit `src/lib/api/schema.d.ts` by hand.
+- **BFF:** the browser only ever calls its own origin.
+  - `POST /api/auth/otp/request` and `/api/auth/otp/verify` (sets the cookies and returns `{user, is_new_user}`, never tokens), and `POST /api/auth/logout` (revokes at the API, clears the cookies).
+  - `/api/v1/*` is a proxy to the API that attaches the Bearer token and refreshes once on expiry. It never exposes `auth/*` or `webhooks/*` (`404`). It forwards `Content-Type`, `Idempotency-Key` and `Accept`, and returns `Content-Type`, `Idempotent-Replayed`, `X-Request-ID` and `Retry-After`.
+- **Pages:**
+  - `/`: catalog, server-rendered, cursor "More products".
+  - `/products/[slug]`: variant picker, GST %, stock state, Add to cart. Cart PUT sets `current + chosen`.
+  - `/sign-in?next=`: email, then code.
+  - `/cart`: stepper, remove, stock and price-change badges, free-delivery progress to ₹499.
+  - `/checkout`: choose or add an address, COD or online, one Idempotency-Key per distinct body. Errors are mapped: `price_changed` reloads the cart, `cod_limit_exceeded`, `cart_not_ready`.
+  - `/addresses`: list, add, make default, delete.
+  - `/orders`, `/orders/[id]`: status, payment state, GST split, Pay now, Cancel.
+  - Signed-out users are sent to `/sign-in?next=…`.
+- **Online payment (simulated):** "Pay" opens a popup synchronously in the click (so Chrome allows it), places the order, starts the payment, and points the popup at `checkout_url`. The order page polls `GET /orders/{id}` every 3 s while `pending_payment` and closes the popup once the webhook has settled the order. If the popup is blocked, the order page offers "Pay now".
+- **Styling:** `docs/design-system.md` tokens as CSS variables (light and dark via `prefers-color-scheme`), mapped into Tailwind (`@theme inline`). Noto Sans via `next/font`, tabular prices, `en-IN` money with no `.00`, 48 px touch targets. Product images are placeholder initials (the catalog has no images yet).
+
 ### Catalog (public, no auth)
 - `GET /api/v1/products?limit=20&cursor=…` returns `{"data": [ProductListItem], "next_cursor": str | null}`.
   - Sorted newest first. Keyset pagination on `(created_at, id)`. `limit` is 1–100 (default 20).
@@ -581,6 +607,15 @@ These are settings, so changing a value needs only `.env`.
 ---
 
 ## 7. Progress & Decisions Log
+
+- **2026-12-09**: Web storefront built (`web/`, Next.js 16 + TypeScript + Tailwind 4, typed from `openapi.json`):
+  - Pages: email OTP sign-in/out, catalog, product page, cart, address book, checkout (COD or simulated online in a popup), order history and detail with Pay now and Cancel.
+  - BFF: auth route handlers plus an `/api/v1` proxy with httpOnly cookies, single-flight refresh and a same-origin check.
+  - Backend: local-dev CORS (`CORS_ALLOW_ORIGINS`) and an idempotent dev seed (`python -m app.seed`). No API contract change.
+- **2026-12-09**: Decisions made while building the web app:
+  - The refresh cookie uses `Path=/api` instead of the auth path only, because the proxy must refresh on any call.
+  - `Secure` is off in `next dev` over http.
+  - The simulated payment page opens in a popup and the order page polls (no API change needed to "return" from the gateway).
 
 - **2026-12-09**: Checkout Step 2 built:
   - `PaymentProvider` interface with simulated and Razorpay implementations. The simulated provider speaks Razorpay's webhook format and has a checkout page (pay / fail / cancel).
