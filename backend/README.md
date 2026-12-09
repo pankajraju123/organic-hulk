@@ -36,12 +36,18 @@ Staging/production refuse to start with `EMAIL_PROVIDER=console` or the placehol
 
 ## Run
 
+Run from `backend/` with the project venv. A system-wide `uvicorn` (`/usr/bin/uvicorn`) has no
+FastAPI installed, so its worker dies and port 8000 refuses connections.
+
 ```bash
-uvicorn app.main:app --reload
+cd backend
+.venv/bin/alembic upgrade head                                   # once per new migration
+.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 curl -s localhost:8000/api/v1/health    # 200 {"status":"ok",...} or 503 error envelope
 ```
 
-Interactive docs: http://localhost:8000/api/v1/docs
+Interactive docs: http://127.0.0.1:8000/api/v1/docs (not `/docs`, which is 404).
+Spec: http://127.0.0.1:8000/api/v1/openapi.json
 
 ## Database migrations (Alembic)
 
