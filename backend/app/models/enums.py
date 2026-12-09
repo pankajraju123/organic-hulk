@@ -3,6 +3,11 @@
 from enum import StrEnum
 
 
+class OtpChannel(StrEnum):
+    EMAIL = "email"  # live
+    SMS = "sms"  # reserved for MSG91 (DLT); no endpoint yet
+
+
 class UserRole(StrEnum):
     CUSTOMER = "customer"
     ADMIN = "admin"

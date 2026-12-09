@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, Field
 
-from app.core.security import normalize_indian_mobile
+from app.core.security import normalize_email, normalize_indian_mobile
 from app.schemas.base import StrictModel
 
 IndianMobile = Annotated[
@@ -20,18 +20,42 @@ IndianMobile = Annotated[
 ]
 
 
-class OtpRequest(StrictModel):
+EmailAddress = Annotated[
+    str,
+    Field(
+        min_length=3,
+        max_length=254,
+        description="Email address; trimmed and lowercased.",
+        examples=["priya@example.com"],
+    ),
+    AfterValidator(normalize_email),
+]
+
+OtpCode = Annotated[str, Field(pattern=r"^[0-9]{6}$", examples=["123456"])]
+
+
+class EmailOtpRequest(StrictModel):
+    email: EmailAddress
+
+
+class EmailOtpVerify(StrictModel):
+    email: EmailAddress
+    code: OtpCode
+
+
+# Reserved for SMS OTP (MSG91/DLT, deferred): no route uses these yet.
+class SmsOtpRequest(StrictModel):
     phone: IndianMobile
+
+
+class SmsOtpVerify(StrictModel):
+    phone: IndianMobile
+    code: OtpCode
 
 
 class OtpRequested(StrictModel):
     expires_in_seconds: int
     resend_after_seconds: int
-
-
-class OtpVerify(StrictModel):
-    phone: IndianMobile
-    code: str = Field(pattern=r"^[0-9]{6}$", examples=["123456"])
 
 
 class RefreshRequest(StrictModel):
@@ -48,9 +72,9 @@ class TokenPair(StrictModel):
 
 class UserProfile(StrictModel):
     id: uuid.UUID
-    phone: str
-    full_name: str | None
     email: str | None
+    phone: str | None
+    full_name: str | None
 
 
 class SignInResponse(TokenPair):

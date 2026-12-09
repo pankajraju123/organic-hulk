@@ -159,12 +159,40 @@ def test_order_number_and_money_constraints(temp_database: TempDatabase) -> None
                 )
             with pytest.raises(asyncpg.CheckViolationError):  # phone must be +91 mobile
                 await conn.execute("INSERT INTO users (phone) VALUES ('+14155552671')")
+            # 0004: email-only users are allowed, identity-less users are not.
+            await conn.execute("INSERT INTO users (email) VALUES ('email.only@example.com')")
+            with pytest.raises(asyncpg.CheckViolationError):
+                await conn.execute("INSERT INTO users (full_name) VALUES ('Nobody')")
+            # OTP destinations are validated per channel.
+            insert_otp = (
+                "INSERT INTO otp_challenges (channel, destination, code_hash, expires_at) "
+                "VALUES ($1, $2, 'h', now())"
+            )
+            await conn.execute(insert_otp, "email", "priya@example.com")
+            await conn.execute(insert_otp, "sms", "+919876543210")
+            for channel, destination in [
+                ("email", "Priya@Example.com"),  # must be lowercased
+                ("email", "+919876543210"),
+                ("sms", "priya@example.com"),
+                ("whatsapp", "+919876543210"),
+            ]:
+                with pytest.raises(asyncpg.CheckViolationError):
+                    await conn.execute(insert_otp, channel, destination)
         finally:
             await conn.close()
 
     _run(scenario())
 
-    # By design, 0003's downgrade refuses to invent names for OTP-only users...
+    # By design, 0004's downgrade refuses to drop email-only users (phone NOT NULL again)...
+    with pytest.raises(IntegrityError, match="phone"):
+        command.downgrade(cfg, "0003")
+    _run(_execute(dsn, "DELETE FROM users WHERE phone IS NULL"))
+    command.downgrade(cfg, "0003")
+    # ...keeps SMS challenges (renamed back to phone) and drops short-lived email ones.
+    rows = _run(_fetch(dsn, "SELECT phone FROM otp_challenges"))
+    assert [r["phone"] for r in rows] == ["+919876543210"]
+
+    # 0003's downgrade likewise refuses to invent names for OTP-only users...
     with pytest.raises(IntegrityError, match="full_name"):
         command.downgrade(cfg, "0002")
     # ...and succeeds once no such users remain.

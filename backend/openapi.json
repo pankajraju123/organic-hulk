@@ -1,6 +1,55 @@
 {
   "components": {
     "schemas": {
+      "EmailOtpRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "description": "Email address; trimmed and lowercased.",
+            "examples": [
+              "priya@example.com"
+            ],
+            "maxLength": 254,
+            "minLength": 3,
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "EmailOtpRequest",
+        "type": "object"
+      },
+      "EmailOtpVerify": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "examples": [
+              "123456"
+            ],
+            "pattern": "^[0-9]{6}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "email": {
+            "description": "Email address; trimmed and lowercased.",
+            "examples": [
+              "priya@example.com"
+            ],
+            "maxLength": 254,
+            "minLength": 3,
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "code"
+        ],
+        "title": "EmailOtpVerify",
+        "type": "object"
+      },
       "ErrorBody": {
         "additionalProperties": false,
         "properties": {
@@ -170,26 +219,6 @@
         "title": "Money",
         "type": "object"
       },
-      "OtpRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "phone": {
-            "description": "Indian mobile number; normalised to +91XXXXXXXXXX.",
-            "examples": [
-              "9876543210"
-            ],
-            "maxLength": 20,
-            "minLength": 10,
-            "title": "Phone",
-            "type": "string"
-          }
-        },
-        "required": [
-          "phone"
-        ],
-        "title": "OtpRequest",
-        "type": "object"
-      },
       "OtpRequested": {
         "additionalProperties": false,
         "properties": {
@@ -207,35 +236,6 @@
           "resend_after_seconds"
         ],
         "title": "OtpRequested",
-        "type": "object"
-      },
-      "OtpVerify": {
-        "additionalProperties": false,
-        "properties": {
-          "code": {
-            "examples": [
-              "123456"
-            ],
-            "pattern": "^[0-9]{6}$",
-            "title": "Code",
-            "type": "string"
-          },
-          "phone": {
-            "description": "Indian mobile number; normalised to +91XXXXXXXXXX.",
-            "examples": [
-              "9876543210"
-            ],
-            "maxLength": 20,
-            "minLength": 10,
-            "title": "Phone",
-            "type": "string"
-          }
-        },
-        "required": [
-          "phone",
-          "code"
-        ],
-        "title": "OtpVerify",
         "type": "object"
       },
       "ProductDetail": {
@@ -540,15 +540,22 @@
             "type": "string"
           },
           "phone": {
-            "title": "Phone",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
           }
         },
         "required": [
           "id",
+          "email",
           "phone",
-          "full_name",
-          "email"
+          "full_name"
         ],
         "title": "UserProfile",
         "type": "object"
@@ -661,14 +668,14 @@
         ]
       }
     },
-    "/api/v1/auth/otp/request": {
+    "/api/v1/auth/otp/email/request": {
       "post": {
-        "operationId": "request_otp_api_v1_auth_otp_request_post",
+        "operationId": "request_email_otp_api_v1_auth_otp_email_request_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/OtpRequest"
+                "$ref": "#/components/schemas/EmailOtpRequest"
               }
             }
           },
@@ -693,7 +700,7 @@
                 }
               }
             },
-            "description": "`validation_error` (e.g. not an Indian mobile number)."
+            "description": "`validation_error` (e.g. not an email address)."
           },
           "429": {
             "content": {
@@ -713,23 +720,23 @@
                 }
               }
             },
-            "description": "`sms_unavailable`."
+            "description": "`otp_delivery_failed`."
           }
         },
-        "summary": "Send a 6-digit sign-in code by SMS (sign-up and sign-in are the same flow)",
+        "summary": "Email a 6-digit sign-in code (sign-up and sign-in are the same flow)",
         "tags": [
           "auth"
         ]
       }
     },
-    "/api/v1/auth/otp/verify": {
+    "/api/v1/auth/otp/email/verify": {
       "post": {
-        "operationId": "verify_otp_api_v1_auth_otp_verify_post",
+        "operationId": "verify_email_otp_api_v1_auth_otp_email_verify_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/OtpVerify"
+                "$ref": "#/components/schemas/EmailOtpVerify"
               }
             }
           },
@@ -787,7 +794,7 @@
             "description": "`otp_attempts_exceeded`."
           }
         },
-        "summary": "Verify the code; creates the account on first sign-in",
+        "summary": "Verify the emailed code; creates the account on first sign-in",
         "tags": [
           "auth"
         ]

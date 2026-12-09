@@ -16,6 +16,24 @@ pip install -e ".[dev]"
 
 Settings are read from environment variables or the repo-root `.env` (see `app/config.py`).
 
+### Sign-in emails (email OTP)
+
+Locally, `EMAIL_PROVIDER` defaults to `console`: the 6-digit code is printed in the server log
+(`DEV EMAIL OTP for p***@example.com: 123456`). To send real mail, set in `.env`:
+
+```bash
+EMAIL_PROVIDER=smtp
+EMAIL_FROM="Your Store <no-reply@yourdomain.com>"
+SMTP_HOST=smtp.gmail.com        # or smtp.zoho.in, smtp-relay.brevo.com, email-smtp.<region>.amazonaws.com
+SMTP_PORT=587
+SMTP_SECURITY=starttls          # ssl for port 465
+SMTP_USERNAME=you@yourdomain.com
+SMTP_PASSWORD=app-password      # an app password / SMTP key, never your login password
+BRAND_NAME="Your Store"
+```
+
+Staging/production refuse to start with `EMAIL_PROVIDER=console` or the placeholder `JWT_SECRET`.
+
 ## Run
 
 ```bash

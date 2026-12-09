@@ -28,19 +28,38 @@ class Settings(BaseSettings):
     free_delivery_threshold_amount: int = Field(default=49_900, ge=0)  # ₹499, confirmed
     delivery_charge_amount: int = Field(default=4_900, ge=0)  # ₹49 GST-incl., confirmed
 
-    # Auth: mobile OTP (SOT §4 "Auth").
+    # Auth: email OTP now, SMS OTP later (SOT §4 "Auth").
     jwt_secret: SecretStr = Field(min_length=32)
     access_token_ttl_seconds: int = Field(default=900, ge=60, le=3600)  # 15 min
     refresh_token_ttl_days: int = Field(default=30, ge=1, le=180)
-    otp_ttl_seconds: int = Field(default=300, ge=60, le=900)
+    otp_ttl_seconds: int = Field(default=600, ge=60, le=900)  # email can be slow: 10 min
     otp_resend_cooldown_seconds: int = Field(default=30, ge=0, le=300)
     otp_max_sends_per_hour: int = Field(default=5, ge=1, le=20)
     otp_max_attempts: int = Field(default=5, ge=1, le=10)
-    sms_provider: Literal["console"] = "console"  # MSG91 added once DLT template + keys exist
+    brand_name: str = Field(default="Our store", min_length=1, max_length=60)  # in emails
+
+    # Email delivery: console (log only, local/test) or any SMTP server.
+    email_provider: Literal["console", "smtp"] = "console"
+    email_from: str | None = None  # e.g. "Store <no-reply@example.com>"
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_security: Literal["starttls", "ssl", "none"] = "starttls"
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+
+    # SMS delivery is deferred (MSG91 + DLT later). "console" only for local experiments.
+    sms_provider: Literal["disabled", "console"] = "disabled"
 
     @model_validator(mode="after")
-    def _safe_for_deployed_envs(self) -> "Settings":
+    def _validate_delivery_and_secrets(self) -> "Settings":
+        if self.email_provider == "smtp" and not (self.smtp_host and self.email_from):
+            raise ValueError("EMAIL_PROVIDER=smtp needs SMTP_HOST and EMAIL_FROM")
         if self.environment in ("staging", "production"):
+            if self.email_provider == "console":
+                raise ValueError("EMAIL_PROVIDER=console only allowed in local/test")
+            if self.smtp_security == "none":
+                raise ValueError("SMTP_SECURITY=none only allowed in local/test")
             if self.sms_provider == "console":
                 raise ValueError("SMS_PROVIDER=console only allowed in local/test")
             if self.jwt_secret.get_secret_value().startswith("change-me"):

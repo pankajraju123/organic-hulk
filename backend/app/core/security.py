@@ -14,6 +14,15 @@ JWT_ISSUER = "product-selling-api"
 ACCESS_TOKEN_TYPE = "access"
 
 _INDIAN_MOBILE = re.compile(r"^[6-9][0-9]{9}$")
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def normalize_email(raw: str) -> str:
+    """' Priya@Example.COM ' -> 'priya@example.com'. Raises ValueError if not an address."""
+    email = raw.strip().lower()
+    if len(email) > 254 or not _EMAIL.fullmatch(email):
+        raise ValueError("must be a valid email address")
+    return email
 
 
 def normalize_indian_mobile(raw: str) -> str:
@@ -38,17 +47,28 @@ def mask_phone(phone: str) -> str:
     return f"{phone[:3]}******{phone[-4:]}"
 
 
+def mask_email(email: str) -> str:
+    """For logs only: 'priya@example.com' -> 'p***@example.com'."""
+    local, _, domain = email.partition("@")
+    return f"{local[:1]}***@{domain}"
+
+
+def mask_destination(channel: str, destination: str) -> str:
+    return mask_email(destination) if channel == "email" else mask_phone(destination)
+
+
 def generate_otp() -> str:
     return f"{secrets.randbelow(1_000_000):06d}"
 
 
-def hash_otp(secret: str, phone: str, code: str) -> str:
-    """HMAC binds the code to the phone; a DB leak alone cannot reveal or replay codes."""
-    return hmac.new(secret.encode(), f"otp:{phone}:{code}".encode(), hashlib.sha256).hexdigest()
+def hash_otp(secret: str, channel: str, destination: str, code: str) -> str:
+    """HMAC binds the code to channel + destination; a DB leak alone cannot reveal codes."""
+    message = f"otp:{channel}:{destination}:{code}".encode()
+    return hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
 
 
-def otp_matches(secret: str, phone: str, code: str, stored_hash: str) -> bool:
-    return hmac.compare_digest(hash_otp(secret, phone, code), stored_hash)
+def otp_matches(secret: str, channel: str, destination: str, code: str, stored: str) -> bool:
+    return hmac.compare_digest(hash_otp(secret, channel, destination, code), stored)
 
 
 def generate_refresh_token() -> str:

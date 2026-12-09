@@ -7,7 +7,9 @@ from app.core.security import (
     create_access_token,
     decode_access_token,
     hash_otp,
+    mask_email,
     mask_phone,
+    normalize_email,
     normalize_indian_mobile,
     otp_matches,
 )
@@ -43,12 +45,31 @@ def test_mask_phone_keeps_last_four() -> None:
     assert mask_phone("+919876543210") == "+91******3210"
 
 
-def test_otp_hash_is_bound_to_phone() -> None:
-    stored = hash_otp(SECRET, "+919876543210", "123456")
+@pytest.mark.parametrize("raw", ["priya@example.com", "  Priya@Example.COM ", "PRIYA@EXAMPLE.COM"])
+def test_normalizes_email(raw: str) -> None:
+    assert normalize_email(raw) == "priya@example.com"
+
+
+@pytest.mark.parametrize(
+    "raw", ["", "priya", "priya@", "@example.com", "a@b", "a b@example.com", "x@y@z.com",
+            "a" * 250 + "@example.com"],
+)  # fmt: skip
+def test_rejects_invalid_email(raw: str) -> None:
+    with pytest.raises(ValueError):
+        normalize_email(raw)
+
+
+def test_mask_email() -> None:
+    assert mask_email("priya@example.com") == "p***@example.com"
+
+
+def test_otp_hash_is_bound_to_channel_and_destination() -> None:
+    stored = hash_otp(SECRET, "email", "priya@example.com", "123456")
     assert stored != "123456"
-    assert otp_matches(SECRET, "+919876543210", "123456", stored)
-    assert not otp_matches(SECRET, "+919876543211", "123456", stored)  # other phone
-    assert not otp_matches(SECRET, "+919876543210", "123457", stored)
+    assert otp_matches(SECRET, "email", "priya@example.com", "123456", stored)
+    assert not otp_matches(SECRET, "email", "other@example.com", "123456", stored)
+    assert not otp_matches(SECRET, "sms", "priya@example.com", "123456", stored)
+    assert not otp_matches(SECRET, "email", "priya@example.com", "123457", stored)
 
 
 def test_access_token_round_trip() -> None:

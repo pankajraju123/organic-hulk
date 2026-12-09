@@ -1,31 +1,27 @@
-"""SMS delivery behind a small interface so providers can be swapped (SOT §4 "Auth").
+"""SMS OTP delivery - DEFERRED (SOT §4 "Auth"): MSG91 with a DLT-registered template later.
 
-Only the console sender exists today; it is refused outside local/test by Settings.
-MSG91 (DLT-registered OTP template) will be added once the account and template exist.
+Kept behind the same OtpSender shape as email so adding SMS needs no auth-flow changes.
+No API route uses SMS yet.
 """
 
 import logging
-from typing import Protocol
 
 from app.config import get_settings
 from app.core.security import mask_phone
+from app.services.otp_delivery import OtpSender
 
 logger = logging.getLogger(__name__)
 
 
-class SmsSender(Protocol):
-    async def send_otp(self, phone: str, code: str) -> None: ...
-
-
 class ConsoleSmsSender:
-    """Development only: writes the code to the server log instead of sending an SMS."""
+    """Local experiments only: writes the code to the server log."""
 
-    async def send_otp(self, phone: str, code: str) -> None:
-        logger.warning("DEV OTP for %s: %s (console SMS sender)", mask_phone(phone), code)
+    async def send_otp(self, destination: str, code: str) -> None:
+        logger.warning("DEV SMS OTP for %s: %s", mask_phone(destination), code)
 
 
-def get_sms_sender() -> SmsSender:
+def get_sms_sender() -> OtpSender:
     provider = get_settings().sms_provider
     if provider == "console":
         return ConsoleSmsSender()
-    raise RuntimeError(f"Unsupported SMS provider: {provider}")  # pragma: no cover
+    raise RuntimeError("SMS delivery is disabled (SMS_PROVIDER=disabled)")

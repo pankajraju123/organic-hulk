@@ -1,4 +1,8 @@
-"""Mobile-OTP sign-in and refresh-token rotation (SOT §4 "Auth")."""
+"""OTP sign-in (any channel: email now, SMS later) and refresh-token rotation (SOT §4 "Auth").
+
+Channel-specific parts are only: which sender delivers the code, and which user column
+(email / phone) the verified destination identifies.
+"""
 
 import logging
 import math
@@ -18,12 +22,13 @@ from app.core.security import (
     generate_refresh_token,
     hash_otp,
     hash_refresh_token,
-    mask_phone,
+    mask_destination,
     otp_matches,
 )
 from app.db.ids import uuid7
 from app.models import OtpChallenge, RefreshToken, User
-from app.services.sms import SmsSender
+from app.models.enums import OtpChannel
+from app.services.otp_delivery import OtpDeliveryError, OtpSender
 
 logger = logging.getLogger(__name__)
 
@@ -47,23 +52,42 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _rate_limited(retry_after: float) -> AppError:
+# Request field that carries the destination, per channel (for error `details[].field`).
+_FIELD = {OtpChannel.EMAIL: "email", OtpChannel.SMS: "phone"}
+
+
+def _rate_limited(channel: OtpChannel, retry_after: float) -> AppError:
     seconds = max(1, math.ceil(retry_after))
     return AppError(
         429,
         "otp_rate_limited",
         "Too many code requests. Try again later.",
-        [{"field": "phone", "issue": "rate_limited", "meta": {"retry_after_seconds": seconds}}],
+        [
+            {
+                "field": _FIELD[channel],
+                "issue": "rate_limited",
+                "meta": {"retry_after_seconds": seconds},
+            }
+        ],
         headers={"Retry-After": str(seconds)},
     )
 
 
-async def request_otp(
-    session: AsyncSession, settings: Settings, sms: SmsSender, phone: str
-) -> None:
-    """Send a new code, enforcing per-phone cooldown and hourly cap.
+def _for(channel: OtpChannel, destination: str) -> tuple[object, ...]:
+    return (OtpChallenge.channel == channel.value, OtpChallenge.destination == destination)
 
-    The response never reveals whether the phone already has an account.
+
+async def request_otp(
+    session: AsyncSession,
+    settings: Settings,
+    sender: OtpSender,
+    channel: OtpChannel,
+    destination: str,
+) -> None:
+    """Send a new code, enforcing per-destination cooldown and hourly cap.
+
+    `destination` must already be normalised (lowercased email / +91 phone).
+    The response never reveals whether the destination already has an account.
     """
     now = _now()
     window_start = now - timedelta(hours=1)
@@ -71,23 +95,24 @@ async def request_otp(
         await session.execute(
             select(
                 func.count(), func.min(OtpChallenge.created_at), func.max(OtpChallenge.created_at)
-            ).where(OtpChallenge.phone == phone, OtpChallenge.created_at > window_start)
+            ).where(*_for(channel, destination), OtpChallenge.created_at > window_start)
         )
     ).one()
     count, oldest, latest = recent
     if latest is not None:
         since_last = (now - latest).total_seconds()
         if since_last < settings.otp_resend_cooldown_seconds:
-            raise _rate_limited(settings.otp_resend_cooldown_seconds - since_last)
+            raise _rate_limited(channel, settings.otp_resend_cooldown_seconds - since_last)
     if count >= settings.otp_max_sends_per_hour:
-        raise _rate_limited((oldest + timedelta(hours=1) - now).total_seconds())
+        raise _rate_limited(channel, (oldest + timedelta(hours=1) - now).total_seconds())
 
     code = generate_otp()
     secret = settings.jwt_secret.get_secret_value()
     session.add(
         OtpChallenge(
-            phone=phone,
-            code_hash=hash_otp(secret, phone, code),
+            channel=channel.value,
+            destination=destination,
+            code_hash=hash_otp(secret, channel.value, destination, code),
             expires_at=now + timedelta(seconds=settings.otp_ttl_seconds),
             created_at=now,
         )
@@ -95,18 +120,27 @@ async def request_otp(
     await session.commit()
 
     try:
-        await sms.send_otp(phone, code)
-    except Exception as exc:
-        logger.error("SMS send failed for %s: %s", mask_phone(phone), type(exc).__name__)
-        raise AppError(503, "sms_unavailable", "Could not send the code. Try again.") from exc
+        await sender.send_otp(destination, code)
+    except (OtpDeliveryError, OSError) as exc:
+        logger.error(
+            "OTP delivery failed (%s to %s): %s",
+            channel.value,
+            mask_destination(channel.value, destination),
+            exc,
+        )
+        raise AppError(
+            503, "otp_delivery_failed", "Could not send the code. Try again shortly."
+        ) from exc
 
 
-async def verify_otp(session: AsyncSession, settings: Settings, phone: str, code: str) -> SignIn:
+async def verify_otp(
+    session: AsyncSession, settings: Settings, channel: OtpChannel, destination: str, code: str
+) -> SignIn:
     """Check the latest unused code; on success sign in (creating the user on first login)."""
     now = _now()
     challenge = await session.scalar(
         select(OtpChallenge)
-        .where(OtpChallenge.phone == phone, OtpChallenge.consumed_at.is_(None))
+        .where(*_for(channel, destination), OtpChallenge.consumed_at.is_(None))
         .order_by(OtpChallenge.created_at.desc())
         .limit(1)
         .with_for_update()
@@ -117,7 +151,7 @@ async def verify_otp(session: AsyncSession, settings: Settings, phone: str, code
         raise AppError(429, "otp_attempts_exceeded", "Too many wrong codes. Request a new one.")
 
     secret = settings.jwt_secret.get_secret_value()
-    if not otp_matches(secret, phone, code, challenge.code_hash):
+    if not otp_matches(secret, channel.value, destination, code, challenge.code_hash):
         challenge.attempts += 1
         remaining = settings.otp_max_attempts - challenge.attempts
         await session.commit()
@@ -129,19 +163,26 @@ async def verify_otp(session: AsyncSession, settings: Settings, phone: str, code
         )
 
     challenge.consumed_at = now
+    # The verified destination identifies the user: users.email or users.phone.
+    if channel is OtpChannel.EMAIL:
+        identity, verified_at = User.email, User.email_verified_at
+    else:
+        identity, verified_at = User.phone, User.phone_verified_at
     inserted_id = await session.scalar(
         insert(User)
-        .values(id=uuid7(), phone=phone, phone_verified_at=now)
-        .on_conflict_do_nothing(index_elements=[User.phone])
+        .values({User.id: uuid7(), identity: destination, verified_at: now})
+        .on_conflict_do_nothing(index_elements=[identity])
         .returning(User.id)
     )
-    user = await session.scalar(select(User).where(User.phone == phone))
+    user = await session.scalar(select(User).where(identity == destination))
     if user is None:  # pragma: no cover - the upsert above guarantees a row
         raise AppError(500, "internal_error", "An unexpected error occurred.")
     if not user.is_active:
         await session.commit()  # keep the code consumed
         raise AppError(403, "account_disabled", "This account is disabled.")
-    if user.phone_verified_at is None:
+    if channel is OtpChannel.EMAIL and user.email_verified_at is None:
+        user.email_verified_at = now
+    elif channel is OtpChannel.SMS and user.phone_verified_at is None:
         user.phone_verified_at = now
 
     tokens = await _issue_tokens(session, settings, user.id, family_id=uuid7(), now=now)

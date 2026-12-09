@@ -111,16 +111,16 @@ Conventions for all tables:
 - *Later (invoice task):* the GST tax-invoice number series (≤ 16 chars, unique per financial year) and the invoice PDF.
 
 ### users
-**Identity is the verified Indian mobile number** (OTP sign-in, confirmed 2026-12-09). There are no passwords.
+**Identity is a verified email** (email OTP sign-in, confirmed 2026-12-09). Phone becomes a second identity once SMS OTP is added. There are no passwords. `CHECK (email IS NOT NULL OR phone IS NOT NULL)`.
 | Field | Type | Rules |
 |---|---|---|
-| phone | varchar(13) | unique, required, E.164 `+91[6-9]XXXXXXXXX` (CHECK). The API accepts common Indian formats and normalises them. |
-| phone_verified_at | timestamptz null | set on first successful OTP |
-| email | varchar(320) null | optional (receipts), unique. Stored **lowercased**: the app normalises it and `CHECK (email = lower(email))` enforces it. |
+| email | varchar(320) null | unique. Trimmed and stored **lowercased** (the app normalises it; `CHECK (email = lower(email))` enforces it). Set by email OTP sign-in. |
+| email_verified_at | timestamptz null | set on first successful email OTP |
+| phone | varchar(13) null | unique, E.164 `+91[6-9]XXXXXXXXX` (CHECK). For SMS OTP later. |
+| phone_verified_at | timestamptz null | set on first successful SMS OTP (later) |
 | full_name | varchar(200) null | collected after first sign-in (`is_new_user`) |
 | role | `customer`, `admin` | default `customer` |
 | is_active | bool | default true |
-| email_verified_at | timestamptz null | |
 
 ### products
 | Field | Type | Rules |
@@ -281,12 +281,13 @@ Storage for the `Idempotency-Key` rules in §4.
 | expires_at | timestamptz | indexed; created + 24h |
 
 ### otp_challenges
-One SMS code sent to a phone. **Only an HMAC of the code is stored** (keyed by `JWT_SECRET` and bound to the phone).
+One code sent over one channel. **Only an HMAC of the code is stored**, keyed by `JWT_SECRET` and bound to channel + destination.
 | Field | Type | Rules |
 |---|---|---|
-| phone | varchar(13) | +91 E.164 (CHECK); index `(phone, created_at)` for rate limits |
+| channel | `email` (live), `sms` (reserved) | CHECK |
+| destination | varchar(320) | normalised address. CHECK per channel: a lowercased email for `email`, `+91…` for `sms`. Index `(channel, destination, created_at)` for rate limits. |
 | code_hash | varchar(64) | HMAC-SHA256 hex |
-| expires_at | timestamptz | created + `OTP_TTL_SECONDS` (default 5 min) |
+| expires_at | timestamptz | created + `OTP_TTL_SECONDS` (default **10 min**) |
 | attempts | int | wrong guesses so far, `>= 0` |
 | consumed_at | timestamptz null | set on success; a code is single-use |
 
@@ -311,32 +312,41 @@ One SMS code sent to a phone. **Only an HMAC of the code is stored** (keyed by `
 - Resource IDs are UUID strings.
 - Lists use cursor pagination: `?limit=20&cursor=...`, and the response is `{"data": [...], "next_cursor": "..." | null}`. Max `limit` is 100.
 - Single resources are returned as the object itself (no wrapper).
-- Auth: `Authorization: Bearer <access_token>`. Access tokens are short-lived JWTs (15 min). Refresh tokens are opaque, rotated and revocable. Mobile stores them in secure storage; web uses httpOnly cookies via the web server. See "Auth (mobile OTP)" below.
+- Auth: `Authorization: Bearer <access_token>`. Access tokens are short-lived JWTs (15 min). Refresh tokens are opaque, rotated and revocable. Mobile stores them in secure storage; web uses httpOnly cookies via the web server. See "Auth: email OTP" below.
 - Every response includes an `X-Request-ID` header. It is echoed if the client sent one that matches `[A-Za-z0-9._-]{1,128}`; otherwise the server generates one.
 - `GET /api/v1/health`: no auth. Returns `200 {"status":"ok","checks":{"postgres":"ok","redis":"ok"}}`, or `503` `service_unavailable` with `details[].field` naming each unreachable dependency. Each check has a timeout of `HEALTH_CHECK_TIMEOUT_SECONDS` (default 2s).
 - Docs are served at `/api/v1/docs` and the live spec at `/api/v1/openapi.json`.
 
-### Auth (mobile OTP, confirmed 2026-12-09)
-Sign-up and sign-in are the same flow. No passwords. The response never reveals whether a phone already has an account.
-1. `POST /api/v1/auth/otp/request {phone}` returns `202 {expires_in_seconds, resend_after_seconds}` and sends a 6-digit code by SMS.
-   - The phone accepts `9876543210`, `+91 98765-43210`, `09876543210` and similar, and is normalised to `+919876543210`. Anything else returns `422`.
-   - Limits per phone: one send per `OTP_RESEND_COOLDOWN_SECONDS` (30 s) and at most `OTP_MAX_SENDS_PER_HOUR` (5). Beyond that: `429` `otp_rate_limited` with a `Retry-After` header and `details[0].meta.retry_after_seconds`.
-   - If the SMS provider fails: `503` `sms_unavailable`.
-2. `POST /api/v1/auth/otp/verify {phone, code}` returns `200 {token_type, access_token, expires_in, refresh_token, refresh_expires_in, user, is_new_user}`.
-   - Only the **latest** unused code counts; a new request supersedes older codes. Codes are single-use and expire after 5 min.
-   - Wrong code: `400` `otp_invalid` with `meta.attempts_remaining`. After `OTP_MAX_ATTEMPTS` (5): `429` `otp_attempts_exceeded`. Expired or never requested: `400` `otp_expired`.
-   - The first success creates the user (`is_new_user: true`, so the app asks for a name). A disabled user gets `403` `account_disabled`.
+### Auth: email OTP (confirmed 2026-12-09; mobile OTP deferred)
+Sign-up and sign-in are the same flow. No passwords. The response never reveals whether an email already has an account.
+1. `POST /api/v1/auth/otp/email/request {email}` returns `202 {expires_in_seconds, resend_after_seconds}` and emails a 6-digit code.
+   - The email is trimmed and lowercased. An invalid address returns `422` (`details[0].field = "email"`).
+   - Limits per address: one send per `OTP_RESEND_COOLDOWN_SECONDS` (30 s) and at most `OTP_MAX_SENDS_PER_HOUR` (5). Beyond that: `429` `otp_rate_limited` with a `Retry-After` header and `details[0].meta.retry_after_seconds`.
+   - If the mail provider fails: `503` `otp_delivery_failed`.
+2. `POST /api/v1/auth/otp/email/verify {email, code}` returns `200 {token_type, access_token, expires_in, refresh_token, refresh_expires_in, user, is_new_user}`.
+   - Only the **latest** unused code for that address counts; a new request supersedes older codes. Codes are single-use and expire after **10 min**.
+   - Wrong code: `400` `otp_invalid` with `meta.attempts_remaining`. After `OTP_MAX_ATTEMPTS` (5): `429` `otp_attempts_exceeded`, even for the right code, until a new code is requested. Expired or never requested: `400` `otp_expired`.
+   - The first success creates the user (`is_new_user: true`, so the app asks for a name) and sets `email_verified_at`. A disabled user gets `403` `account_disabled`.
 3. `POST /api/v1/auth/refresh {refresh_token}` returns `200` with a new token pair, and the old refresh token is revoked (**rotation**).
    - Presenting an already-revoked token is treated as theft: the **whole family** (that sign-in) is revoked, with `401` `refresh_token_reused`.
    - Other failures: `401` `invalid_refresh_token` or `refresh_token_expired`.
 4. `POST /api/v1/auth/logout {refresh_token}` returns `204` and revokes that sign-in's family. It is idempotent, and other devices stay signed in.
-5. `GET /api/v1/me` (Bearer) returns `{id, phone, full_name, email}`. Errors: `401` `unauthenticated` or `token_expired` (with `WWW-Authenticate: Bearer`), and `403` `account_disabled`.
+5. `GET /api/v1/me` (Bearer) returns `{id, email, phone, full_name}`. Errors: `401` `unauthenticated` or `token_expired` (with `WWW-Authenticate: Bearer`), and `403` `account_disabled`.
 
-- Access JWT: HS256 signed with `JWT_SECRET` (≥ 32 chars), claims `iss=product-selling-api`, `sub`=user id, `typ=access`, `iat`, `exp`. Refresh tokens can never be used as access tokens.
-- **SMS:** sent through the `SmsSender` interface (`app/services/sms.py`).
-  - `SMS_PROVIDER=console` writes the code to the server log with a masked phone. It is only for local and test, and Settings **refuses** it in staging and production, as it refuses a placeholder `JWT_SECRET`.
-  - **MSG91** (DLT-registered OTP template) is to be added once the owner has the account, DLT entity ID and template.
-- *Open:* per-IP rate limiting for OTP requests (Redis) before launch, to prevent SMS-pumping abuse. Per-phone limits are already in place.
+**Tokens:** the access token is an HS256 JWT (`JWT_SECRET` ≥ 32 chars) lasting 15 min, with claims `iss=product-selling-api`, `sub`=user id, `typ=access`, `iat`, `exp`. The refresh token is opaque and lasts 30 days; only its sha256 is stored. Refresh tokens can never be used as access tokens.
+
+**Session storage per client:**
+- **Mobile (Flutter):** keep both tokens in `flutter_secure_storage` (iOS Keychain, Android Keystore), never in SharedPreferences, logs or analytics. Send `Authorization: Bearer <access>`. On `401` `token_expired`, call `/auth/refresh` **once** (single-flight), store the new pair, and retry. On any other refresh `401`, sign out locally.
+- **Web (Next.js, backend-for-frontend):** the browser never sees tokens. Next.js server routes call this API and keep the tokens in cookies:
+  - Cookie attributes: `HttpOnly; Secure; SameSite=Lax; Path=/`. The refresh cookie is `SameSite=Strict` and scoped to the auth route path. `Max-Age` matches `expires_in` / `refresh_expires_in`.
+  - Server-side requests to the API attach the bearer token.
+  - State-changing BFF routes require same-origin requests (check `Origin`, plus `SameSite`).
+  - The API itself sets no cookies and needs no CSRF handling.
+
+**Delivery (structured for more channels):** `app/services/otp_delivery.py` defines `OtpSender`, and the auth service is generic over `OtpChannel`. Only the sender and the user column (`email` / `phone`) differ per channel.
+- **Email (live):** `EMAIL_PROVIDER=console` writes the code to the server log with a masked address. It is for local and test only, and Settings refuses it in staging and production. `EMAIL_PROVIDER=smtp` works with any SMTP service (Gmail/Workspace app password, Zoho, Brevo, SES…). Settings: `EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_SECURITY` (`starttls` | `ssl` | `none`, where `none` is local only), `SMTP_USERNAME`, `SMTP_PASSWORD`, and `BRAND_NAME` (used in the subject and body).
+- **SMS (deferred):** the `sms` channel, `SmsOtpRequest`/`SmsOtpVerify` schemas and `SMS_PROVIDER` (`disabled` by default) are in place, but **no SMS route is exposed**. Adding MSG91 means an `SmsSender` for MSG91 with a DLT entity ID and template, plus `/auth/otp/sms/request` and `/verify`. The personal Jio SIM gateway was rejected for production (TRAI/DLT rules and reliability).
+- *Open before launch:* per-IP rate limiting for OTP requests (Redis), on top of the per-address limits.
 
 ### Catalog (public, no auth)
 - `GET /api/v1/products?limit=20&cursor=…` returns `{"data": [ProductListItem], "next_cursor": str | null}`.
@@ -425,6 +435,14 @@ Sign-up and sign-in are the same flow. No passwords. The response never reveals 
 
 ## 7. Progress & Decisions Log
 
+- **2026-12-09**: Email OTP built. Migration `0004`:
+  - `users.phone` optional, plus `CHECK has_identity`.
+  - `otp_challenges.phone` renamed to `destination`, plus `channel` with a per-channel destination CHECK.
+- **2026-12-09**: Email OTP endpoints and delivery:
+  - Endpoints `/auth/otp/email/request` and `/auth/otp/email/verify`. The phone OTP routes were removed (never deployed). Refresh, logout and `/me` are unchanged.
+  - `OtpSender` interface, with console and stdlib SMTP email senders. OTP TTL is now 10 min. Error code `sms_unavailable` became `otp_delivery_failed`.
+- **2026-12-09**: **Confirmed** sign-in by **email OTP for now**. Mobile OTP (MSG91 + DLT) is **deferred**; its structure is kept (channel column, schemas, SMS sender interface). Web sessions use BFF httpOnly cookies; mobile uses secure storage.
+
 - **2026-12-09**: GST seller state set to **`02` Himachal Pradesh** ("for now"). `SELLER_STATE_CODE=02` is in `.env.example`. Re-confirm against the actual GSTIN before launch.
 
 - **2026-12-09**: Auth built. Migration `0003`:
@@ -433,7 +451,7 @@ Sign-up and sign-in are the same flow. No passwords. The response never reveals 
 - **2026-12-09**: Auth endpoints `/auth/otp/request`, `/auth/otp/verify`, `/auth/refresh`, `/auth/logout` and `GET /me`, with the `get_current_user` Bearer dependency.
   - The console SMS sender is for dev only; MSG91 comes later.
   - Tests use a throwaway DB, plus unit tests for phone normalisation, JWT and the settings guards.
-- **2026-12-09**: **Confirmed** sign-in by **mobile OTP** (Meesho-style), replacing email + password. Phone is the identity.
+- **2026-12-09**: **Confirmed** sign-in by **mobile OTP** (Meesho-style), replacing email + password. Phone is the identity. *(Superseded the same day: email OTP for now, mobile OTP deferred.)*
 
 - **2026-12-09**: Catalog read endpoints: `GET /api/v1/products` (cursor-paginated) and `GET /api/v1/products/{slug}`.
   - Added the `get_session` dependency (async sessionmaker in the lifespan) and `app/services/catalog.py`.
