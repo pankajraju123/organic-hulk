@@ -1,0 +1,26 @@
+# CLAUDE.md
+
+Product-selling platform: a Flutter mobile app (iOS + Android, top priority) and a Next.js web app sharing one FastAPI backend. PostgreSQL 16, Redis 7, Docker Compose, on Ubuntu 24.04. **No PHP.**
+
+**Read [docs/source-of-truth.md](docs/source-of-truth.md) before any change.** It defines the entities, the API contract and the development rules, and it wins any conflict.
+
+## Layout
+- `backend/`: FastAPI, SQLAlchemy 2, Alembic, arq workers. Committed `openapi.json` is the contract.
+- `web/`: Next.js (TS), client generated from `backend/openapi.json`.
+- `mobile/`: Flutter + Riverpod, Dio client generated from `backend/openapi.json`.
+- `docs/`: source of truth and ADRs.
+
+## SOT maintenance (strict, see SOT §6)
+- If a task changes architecture, DB entities or columns, API endpoints or schemas, the auth or payment flow, or a folder convention, **update `docs/source-of-truth.md` in the same task** and add a dated entry to its `## Progress & Decisions Log`.
+- If a request **conflicts** with the SOT, **stop and ask** before touching the SOT or the code.
+- Money is always integer **minor units** (paise for INR, cents for USD) with an explicit `currency`. The default currency is **INR (confirmed)**. Confirm with the owner before changing it.
+
+## Non-negotiables
+- Make small, surgical edits. No unrequested rewrites, refactors, renames or dependency bumps.
+- Validate strictly: Pydantic `strict=True, extra="forbid"`, plus DB constraints. Never trust client prices or totals.
+- IDs are UUIDs. Timestamps are UTC.
+- All errors use the `{"error": {code, message, details, request_id}}` envelope.
+- `Idempotency-Key` is required on order, payment, cancel and refund POSTs.
+- Payment status changes only via verified, deduplicated webhooks.
+- API changes regenerate `backend/openapi.json` in the same change. Never hand-edit generated clients.
+- Migrations are append-only. Every behavior change gets a test.
