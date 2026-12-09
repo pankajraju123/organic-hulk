@@ -953,9 +953,68 @@
         "title": "OrderItemOut",
         "type": "object"
       },
+      "OrderList": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/OrderSummaryOut"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "data",
+          "next_cursor"
+        ],
+        "title": "OrderList",
+        "type": "object"
+      },
       "OrderOut": {
         "additionalProperties": false,
         "properties": {
+          "cancellation_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "customer",
+                  "payment_failed",
+                  "payment_expired"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancellation Reason"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -986,6 +1045,17 @@
             "title": "Number",
             "type": "string"
           },
+          "payment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentSummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Latest payment attempt (COD: created at placement; online: after POST /orders/{id}/payments). Null for an online order not yet started."
+          },
           "payment_expires_at": {
             "anyOf": [
               {
@@ -1006,6 +1076,11 @@
             ],
             "title": "Payment Method",
             "type": "string"
+          },
+          "refund_due": {
+            "description": "True when a payment succeeded but the order stayed cancelled. Refunds are handled manually for now.",
+            "title": "Refund Due",
+            "type": "boolean"
           },
           "shipping_address": {
             "$ref": "#/components/schemas/ShippingAddressOut"
@@ -1043,9 +1118,90 @@
           "gst",
           "shipping_address",
           "payment_expires_at",
-          "created_at"
+          "created_at",
+          "payment",
+          "cancellation_reason",
+          "cancelled_at",
+          "refund_due"
         ],
         "title": "OrderOut",
+        "type": "object"
+      },
+      "OrderSummaryOut": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "first_item_title": {
+            "title": "First Item Title",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_count": {
+            "description": "Total units across all lines.",
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "payment_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Expires At"
+          },
+          "payment_method": {
+            "enum": [
+              "cod",
+              "online"
+            ],
+            "title": "Payment Method",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending_payment",
+              "confirmed",
+              "paid",
+              "fulfilled",
+              "cancelled",
+              "refunded",
+              "partially_refunded"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Money"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "payment_method",
+          "total",
+          "item_count",
+          "first_item_title",
+          "payment_expires_at",
+          "created_at"
+        ],
+        "title": "OrderSummaryOut",
         "type": "object"
       },
       "OtpRequested": {
@@ -1065,6 +1221,139 @@
           "resend_after_seconds"
         ],
         "title": "OtpRequested",
+        "type": "object"
+      },
+      "PaymentSessionOut": {
+        "additionalProperties": false,
+        "description": "How the client opens the gateway's checkout for this attempt.",
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "checkout_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "simulated: open this page (browser / WebView) to pay, fail or cancel.",
+            "title": "Checkout Url"
+          },
+          "expires_at": {
+            "description": "Pay before this, or the order is cancelled.",
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "order_id": {
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          },
+          "order_number": {
+            "title": "Order Number",
+            "type": "string"
+          },
+          "payment_id": {
+            "format": "uuid",
+            "title": "Payment Id",
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "simulated",
+              "razorpay"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "provider_order_id": {
+            "title": "Provider Order Id",
+            "type": "string"
+          },
+          "razorpay_key_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "razorpay: open Razorpay Checkout with this key and `provider_order_id`.",
+            "title": "Razorpay Key Id"
+          },
+          "status": {
+            "enum": [
+              "requires_action",
+              "processing",
+              "succeeded",
+              "failed",
+              "refunded",
+              "partially_refunded"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "payment_id",
+          "order_id",
+          "order_number",
+          "provider",
+          "provider_order_id",
+          "status",
+          "amount",
+          "expires_at",
+          "checkout_url",
+          "razorpay_key_id"
+        ],
+        "title": "PaymentSessionOut",
+        "type": "object"
+      },
+      "PaymentSummaryOut": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "cod",
+              "simulated",
+              "razorpay"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "requires_action",
+              "processing",
+              "succeeded",
+              "failed",
+              "refunded",
+              "partially_refunded"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "status",
+          "amount"
+        ],
+        "title": "PaymentSummaryOut",
         "type": "object"
       },
       "PlaceOrder": {
@@ -1598,6 +1887,25 @@
           "in_stock"
         ],
         "title": "VariantDetail",
+        "type": "object"
+      },
+      "WebhookAck": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "enum": [
+              "processed",
+              "ignored",
+              "duplicate"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "WebhookAck",
         "type": "object"
       }
     },
@@ -2582,17 +2890,102 @@
       }
     },
     "/api/v1/orders": {
+      "get": {
+        "operationId": "list_orders_api_v1_orders_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`unauthenticated` or `token_expired`."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`account_disabled`."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`validation_error` (bad `limit`) or `invalid_cursor`."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "The signed-in user's orders, newest first (cursor-paginated)",
+        "tags": [
+          "orders"
+        ]
+      },
       "post": {
         "description": "Re-prices the cart from live data, checks stock and the COD limit, computes GST (CGST+SGST or IGST by the delivery state) and snapshots everything on the order. COD orders are `confirmed` and stock is committed; online orders are `pending_payment` and stock is held until `payment_expires_at`. The cart is emptied. Retrying with the same key and body replays the first response (with `Idempotent-Replayed: true`).",
         "operationId": "place_order_api_v1_orders_post",
         "parameters": [
           {
-            "description": "A UUID generated once per checkout attempt; reuse it on retries.",
+            "description": "A UUID generated once per user action; reuse it on retries.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": true,
             "schema": {
-              "description": "A UUID generated once per checkout attempt; reuse it on retries.",
+              "description": "A UUID generated once per user action; reuse it on retries.",
               "pattern": "^[A-Za-z0-9._:-]{8,255}$",
               "title": "Idempotency-Key",
               "type": "string"
@@ -2697,6 +3090,430 @@
         "summary": "Place an order from the cart (COD or online). Requires Idempotency-Key.",
         "tags": [
           "orders"
+        ]
+      }
+    },
+    "/api/v1/orders/{order_id}": {
+      "get": {
+        "operationId": "get_order_api_v1_orders__order_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`unauthenticated` or `token_expired`."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`account_disabled`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`order_not_found`."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`validation_error` (bad order id)."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "One of the signed-in user's orders",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/api/v1/orders/{order_id}/cancel": {
+      "post": {
+        "description": "`pending_payment` (online): the held stock is released. `confirmed` (COD): the stock is put back. Open payment attempts are marked failed. Cancelling an already cancelled order returns it unchanged. Paid or later orders: `409`.",
+        "operationId": "cancel_order_api_v1_orders__order_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A UUID generated once per user action; reuse it on retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "description": "A UUID generated once per user action; reuse it on retries.",
+              "pattern": "^[A-Za-z0-9._:-]{8,255}$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "`true` on a replayed response.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`unauthenticated` or `token_expired`."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`account_disabled`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`order_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`order_not_cancellable` (`meta.status`) or `idempotency_in_progress`."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`validation_error` or `idempotency_key_mismatch`."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel an order before payment or dispatch. Requires Idempotency-Key.",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/api/v1/orders/{order_id}/payments": {
+      "post": {
+        "description": "Creates the gateway order on first call and returns how to open checkout: `checkout_url` for the simulated provider (local/test), `razorpay_key_id` + `provider_order_id` for Razorpay. While an attempt is open, it is returned again. The order becomes `paid` (or `cancelled`) only via the gateway's verified webhook.",
+        "operationId": "start_payment_api_v1_orders__order_id__payments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A UUID generated once per user action; reuse it on retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "description": "A UUID generated once per user action; reuse it on retries.",
+              "pattern": "^[A-Za-z0-9._:-]{8,255}$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentSessionOut"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "`true` on a replayed response.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`unauthenticated` or `token_expired`."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`account_disabled`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`order_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`order_not_payable` (COD, already paid or cancelled), `payment_window_expired` or `idempotency_in_progress`."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`validation_error` or `idempotency_key_mismatch`."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`payment_provider_error`."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start (or resume) the online payment for a pending order. Requires Idempotency-Key.",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/api/v1/payments/simulated/{provider_order_id}": {
+      "get": {
+        "operationId": "simulated_checkout_page_api_v1_payments_simulated__provider_order_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_order_id",
+            "required": true,
+            "schema": {
+              "pattern": "^order_sim[0-9a-f]{32}$",
+              "title": "Provider Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`payment_not_found`, or `not_found` when not in simulated mode."
+          },
+          "422": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`validation_error` (malformed id)."
+          }
+        },
+        "summary": "Simulated checkout page (local/test only): pay, fail or cancel",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/api/v1/payments/simulated/{provider_order_id}/{action}": {
+      "post": {
+        "operationId": "simulated_checkout_action_api_v1_payments_simulated__provider_order_id___action__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_order_id",
+            "required": true,
+            "schema": {
+              "pattern": "^order_sim[0-9a-f]{32}$",
+              "title": "Provider Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "enum": [
+                "succeed",
+                "fail",
+                "cancel"
+              ],
+              "title": "Action",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Back to the checkout page."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`payment_not_found`, or `not_found` when not in simulated mode."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`validation_error` (malformed id)."
+          }
+        },
+        "summary": "Simulated checkout button (local/test only): sends the signed webhook",
+        "tags": [
+          "payments"
         ]
       }
     },
@@ -2813,6 +3630,83 @@
         "summary": "Product detail with sellable variants, GST and available stock",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/api/v1/webhooks/{provider}": {
+      "post": {
+        "description": "Verifies `X-Razorpay-Signature` (HMAC-SHA256 of the raw body) and dedupes on `X-Razorpay-Event-Id`. `payment.captured` / `order.paid` mark the payment succeeded and the order `paid` (held stock is committed); `payment.failed` cancels a pending order and releases its stock. Always `200` once the signature is valid, so the gateway stops retrying.",
+        "operationId": "receive_webhook_api_v1_webhooks__provider__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "enum": [
+                "razorpay",
+                "simulated"
+              ],
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`invalid_signature` or `invalid_webhook`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`not_found` (provider not configured)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`validation_error` (unknown provider)."
+          }
+        },
+        "summary": "Payment gateway webhook (signed). Only the configured provider is accepted.",
+        "tags": [
+          "payments"
         ]
       }
     }

@@ -10,7 +10,7 @@ This is the authoritative reference for the product-selling platform. If code an
 |---|---|---|
 | Host OS | Ubuntu 24.04 LTS | Docker Engine + Compose plugin |
 | Backend API | **FastAPI** (Python 3.12) | Pydantic v2 (strict), async SQLAlchemy 2.x, Alembic |
-| Background jobs | arq (Redis-backed) | Webhook processing, reservation expiry, emails |
+| Background jobs | In-process sweeper now; arq (Redis-backed) later | The unpaid-order expiry sweep runs inside the API process (`app/workers/expiry.py`, `SKIP LOCKED`, safe with several replicas). Webhooks are processed inline (fast, DB-only). arq comes in when a job needs a queue (e.g. emails). |
 | Design system | Shared tokens in [`docs/design-system.md`](design-system.md) | Colour, status states, type, spacing, radius and elevation for Next.js and Flutter. WCAG AA contrast is verified. Token changes are SOT changes. |
 | Payments | **Razorpay** + **Cash on Delivery** | India only. Razorpay covers UPI, cards, netbanking and wallets, with amounts in paise. Uses Razorpay Orders API, Checkout (`razorpay_flutter` and web `checkout.js`) and webhooks. **Local development and tests use a built-in simulated provider** (no Razorpay account, keys or KYC) behind the same payment-provider interface; see §3 "payments". |
 | Database | **PostgreSQL 16** | Single source of truth for all state |
@@ -57,7 +57,7 @@ This is the authoritative reference for the product-selling platform. If code an
 │   │   ├── services/            # business logic (no HTTP concerns)
 │   │   ├── api/deps.py          # shared dependencies (engine, redis)
 │   │   ├── api/v1/              # routers only: parse → call service → serialize
-│   │   └── workers/             # arq tasks
+│   │   └── workers/             # background loops (order expiry sweep)
 │   └── tests/
 ├── web/
 │   ├── package.json
@@ -208,7 +208,9 @@ One row per variant (single warehouse for now).
 | shipping_address | jsonb snapshot, required |
 | billing_address | jsonb snapshot, nullable |
 | idempotency_key | varchar(255), unique per `(user_id, idempotency_key)` |
-| reservation_expires_at | timestamptz null |
+| reservation_expires_at | timestamptz null | online: end of the payment window (stock hold). Partial index `ix_orders_pending_payment_expiry` (where `status = 'pending_payment'`) serves the expiry sweep. |
+| cancellation_reason | `customer`, `payment_failed`, `payment_expired`, null | set together with `cancelled_at` (CHECK); a `cancelled` order always has both (CHECK) |
+| cancelled_at | timestamptz null | |
 
 | order_items | Rules |
 |---|---|
@@ -221,10 +223,13 @@ One row per variant (single warehouse for now).
 
 **Order state machine** (transitions only through the service layer):
 ```
-Online (Razorpay):
+Online (simulated / Razorpay):
 pending_payment → paid → fulfilled → (refunded | partially_refunded)
-pending_payment → cancelled            (user cancel / payment failed / reservation expired)
-paid            → cancelled → refunded
+pending_payment → cancelled            (customer cancel / payment failed / payment window expired)
+cancelled       → paid                 (late capture after payment_failed / payment_expired, only if
+                                        every line's stock is still available; otherwise the order
+                                        stays cancelled and the payment is a refund due)
+paid            → cancelled → refunded (not built yet: paid orders can't be cancelled via the API)
 
 Cash on Delivery:
 confirmed → fulfilled                  (delivered; the COD payment is marked succeeded when cash is collected)
@@ -235,10 +240,10 @@ confirmed → cancelled                  (user/admin cancel before dispatch, or 
 | Field | Type | Rules |
 |---|---|---|
 | order_id | FK → orders (RESTRICT), indexed | an order can have multiple attempts |
-| provider | `razorpay` or `cod` | |
+| provider | `razorpay`, `cod` or `simulated` | `simulated` = local/test gateway (migration `0007`) |
 | provider_order_id | varchar(255) null | Razorpay `order_…`, unique per provider. Created server-side before Checkout opens. |
 | provider_payment_id | varchar(255) null | Razorpay `pay_…`, unique per provider; null until the customer pays |
-| status | `requires_action`, `processing`, `succeeded`, `failed`, `refunded`, `partially_refunded` | default `processing` |
+| status | `requires_action`, `processing`, `succeeded`, `failed`, `refunded`, `partially_refunded` | default `processing`. Online attempts start `requires_action` (waiting for the customer). **At most one open (`requires_action`/`processing`) attempt per order** (partial unique index `uq_payments_open_order_id`). |
 | amount | bigint `> 0` | paise; must equal the order total at creation |
 | currency | | default `INR` |
 | raw_last_event | jsonb null | |
@@ -260,7 +265,18 @@ confirmed → cancelled                  (user/admin cancel before dispatch, or 
   - It mirrors the Razorpay flow: create a provider order, a small simulated checkout page served by the backend (pay / fail / cancel), and a webhook signed with HMAC-SHA256 over the raw body. The webhook is verified and deduplicated by the **same** code path as Razorpay's.
   - Settings **refuse** it in `staging` and `production`.
 - **`razorpay`** is the real gateway. Settings require all three `RAZORPAY_*` secrets. Switching later is a `.env` change, not a code change.
-- Both implement one payment-provider interface in `app/services/` (create order, verify webhook signature, parse event). It lands in **Checkout Step 2**, together with the `simulated` value for `payments.provider` (migration + CHECK) and its own webhook secret.
+- Both implement the `PaymentProvider` interface in `app/services/payment_providers.py`: `create_order(amount, currency, receipt)` and `parse_webhook(raw_body, headers)` (verify + parse, or `400`). Implementations never touch the DB.
+  - The simulated provider speaks **Razorpay's webhook wire format**: `X-Razorpay-Signature` (HMAC-SHA256 hex of the raw body), `X-Razorpay-Event-Id`, and the same event JSON. Its secret is derived from `JWT_SECRET`, so no extra setting is needed. Its order ids are `order_sim` + 32 hex characters (unguessable; they also address its checkout page).
+  - `RazorpayProvider.create_order` calls the Razorpay Orders API over HTTPS (stdlib, 10 s timeout, `502` `payment_provider_error` on failure). *It is not yet exercised against live Razorpay*; its webhook parser is shared and tested.
+  - *Not built yet:* the optional client-side Razorpay signature check (step 3 of the flow above). It only matters for a quicker "processing" screen.
+- **Settlement rules (webhook):**
+  - **Success** (`payment.captured` / `order.paid`): the event amount and currency must equal the attempt's, otherwise the event is stored as `failed` and nothing changes. The payment becomes `succeeded`.
+    - `pending_payment` → `paid`: the held stock is committed (`on_hand -= qty`, `reserved -= qty`).
+    - Order cancelled for `payment_failed`/`payment_expired` → revived to `paid` if stock is still available (`on_hand -= qty`); otherwise it stays cancelled with `refund_due`.
+    - Customer-cancelled order → stays cancelled with `refund_due`. Refunds are handled manually for now.
+  - **Failure** (`payment.failed`, including the simulated "cancel"): only an open attempt changes. It becomes `failed`, and a `pending_payment` order is cancelled (`payment_failed`) with its hold released (`reserved -= qty`).
+  - Already-settled attempts ignore further events, so replays are harmless.
+- **Lock order** everywhere: order row, then payment row, then inventory rows in `variant_id` order. The gateway call in `POST /orders/{id}/payments` happens with **no transaction open** (§5.5).
 
 ### webhook_events (inbound)
 | Field | Type | Rules |
@@ -275,7 +291,7 @@ confirmed → cancelled                  (user/admin cancel before dispatch, or 
 | processed_at | timestamptz null | |
 | last_error | text null | |
 
-Flow: verify the signature, insert the row (a duplicate returns 200 and does nothing), enqueue an arq job, return `200` fast. The job is idempotent and safe to retry.
+Flow (`POST /api/v1/webhooks/{provider}`, one transaction): verify the signature (invalid: `400`, nothing stored), insert the row (a duplicate `(provider, provider_event_id)` returns `200 {"status":"duplicate"}` and does nothing), apply the event, set `status` (`processed` / `ignored` / `failed`, with `last_error` as a note), commit, and return `200`. Processing is DB-only and fast, so it runs inline rather than in a queue. If it errors, everything rolls back and the gateway's retry starts clean. The Razorpay signature covers the body but not the event-id header, so a replayed body under a new id is stored but changes nothing, because settled attempts ignore events.
 
 **Razorpay specifics:** the signature is `X-Razorpay-Signature`, an HMAC-SHA256 of the **raw** request body with the webhook secret. `provider_event_id` comes from the `X-Razorpay-Event-Id` header, which is the dedupe key.
 
@@ -429,7 +445,7 @@ These are settings, so changing a value needs only `.env`.
 | Rule | Provisional value | Setting |
 |---|---|---|
 | COD maximum order value | **₹2,000** (`200000` paise). COD is refused above it; exactly ₹2,000 is allowed. | `COD_MAX_ORDER_AMOUNT` |
-| Stock hold for unpaid online orders | **15 minutes** (allowed 5–60), stored as `orders.reservation_expires_at`. Auto-cancel and stock release arrive with Checkout Step 2 (arq job). | `PAYMENT_HOLD_MINUTES` |
+| Stock hold for unpaid online orders | **15 minutes** (allowed 5–60), stored as `orders.reservation_expires_at`. A sweep in the API process cancels overdue orders (`payment_expired`), releases the hold and fails the open attempt, every `ORDER_EXPIRY_SWEEP_SECONDS` (default 60; 0 = off; one-off run: `python -m app.workers.expiry`). Held stock can stay reserved for up to one sweep interval past expiry. | `PAYMENT_HOLD_MINUTES` |
 | Delivery coverage | **Pan-India**: all 36 states/UTs in `/addresses/states`, no pincode restrictions | (a pincode/serviceability list can be added later) |
 
 ### Orders: placement (sign-in required; Checkout Step 1)
@@ -451,13 +467,31 @@ These are settings, so changing a value needs only `.env`.
   - COD with total above the cap: `422` `cod_limit_exceeded` (`meta.max_amount`, `meta.amount`).
 - **Effects:**
   - **COD:** status `confirmed`. Stock is committed (`on_hand -= qty`). A `payments` row (`provider = cod`, `processing`, amount = total) is created.
-  - **Online:** status `pending_payment`. Stock is held (`reserved += qty`) until `payment_expires_at` (now + `PAYMENT_HOLD_MINUTES`). No payment row yet: the payment is started in Checkout Step 2.
+  - **Online:** status `pending_payment`. Stock is held (`reserved += qty`) until `payment_expires_at` (now + `PAYMENT_HOLD_MINUTES`). No payment row yet: the client starts the payment with `POST /orders/{id}/payments`.
 - **GST:** line tax is the GST inside each line at its effective rate. Delivery tax uses the principal line's rate. Each part is split separately: CGST + SGST (odd paisa to SGST) when the delivery state = `SELLER_STATE_CODE`, otherwise IGST. Order CGST/SGST/IGST are the sums of the parts.
-- **Order** = `{id, number, status, payment_method, items[], subtotal, delivery_charge, total, gst, shipping_address, payment_expires_at, created_at}`.
+- **Order** = `{id, number, status, payment_method, items[], subtotal, delivery_charge, total, gst, shipping_address, payment_expires_at, created_at, payment, cancellation_reason, cancelled_at, refund_due}`.
   - `items[]`: `variant_id, sku, title, hsn_code, unit_price, quantity, line_total, gst_rate_bps, gst{total,cgst,sgst,igst}`.
   - `gst`: `total, cgst, sgst, igst`, `supply_type` (`intra_state` | `inter_state`), `seller_state_code`, `place_of_supply_state_code`, `delivery_gst_rate_bps` and `delivery_gst`.
   - `shipping_address`: the address snapshot plus `state_name`.
-- *Checkout Step 2:* starting the online payment (simulated / Razorpay), the webhook, auto-cancel at expiry, cancel, and order history (`GET /orders`, `GET /orders/{id}`).
+  - `payment`: the latest attempt `{id, provider, status, amount}`, or null (an online order not yet started).
+  - `refund_due`: the order is cancelled but its latest payment succeeded.
+
+### Orders: payment, cancel, history (sign-in required)
+- `POST /api/v1/orders/{id}/payments` (**Idempotency-Key** required) returns `200 PaymentSession`.
+  - The order must be the user's (`404` `order_not_found`), `online` and `pending_payment` (`409` `order_not_payable`), and inside its window (`409` `payment_window_expired`).
+  - Returns the open attempt if there is one. Otherwise it creates the gateway order (no transaction open) and a `payments` row (`requires_action`).
+  - **PaymentSession** = `{payment_id, order_id, order_number, provider, provider_order_id, status, amount, expires_at, checkout_url, razorpay_key_id}`. `simulated`: open `checkout_url` in a browser or WebView. `razorpay`: open Checkout with `razorpay_key_id` + `provider_order_id`.
+  - The order changes **only** through the webhook. Afterwards the client polls `GET /orders/{id}`.
+- `POST /api/v1/orders/{id}/cancel` (**Idempotency-Key** required) returns `200 Order`.
+  - `pending_payment`: the hold is released. `confirmed` (COD): the stock is put back (`on_hand += qty`) and the COD payment becomes `failed`. Open attempts become `failed`, and the reason is `customer`.
+  - Already `cancelled`: returned unchanged (`200`). Any other status: `409` `order_not_cancellable` (`meta.status`); paid orders need refunds, which are not built yet.
+- `GET /api/v1/orders?limit=20&cursor=…` returns `{data: [OrderSummary], next_cursor}`: the user's orders, newest first. Keyset on `(created_at, id)`, `limit` 1–100, bad cursor: `422` `invalid_cursor`.
+  - **OrderSummary** = `{id, number, status, payment_method, total, item_count, first_item_title, payment_expires_at, created_at}`.
+- `GET /api/v1/orders/{id}` returns `Order`. Another user's order: `404` `order_not_found`.
+- **Webhooks:** `POST /api/v1/webhooks/{provider}` (`razorpay` | `simulated`, no auth; the signature is the auth). Only the configured `PAYMENT_PROVIDER` is accepted, otherwise `404`. Returns `200 {"status": "processed" | "ignored" | "duplicate"}`. Errors: `400` `invalid_signature` / `invalid_webhook`. See §3 "webhook_events".
+- **Simulated checkout (local/test only; `404` unless `PAYMENT_PROVIDER=simulated`):**
+  - `GET /api/v1/payments/simulated/{provider_order_id}` serves an HTML page with the order number, amount, status and three buttons (design-system tokens).
+  - The buttons `POST …/{succeed|fail|cancel}`. Each builds the gateway's signed webhook (`payment.captured`, or `payment.failed` with `error_reason` `payment_failed` / `payment_cancelled`), delivers it through the **same** `handle_webhook` code path, and returns `303` back to the page.
 
 ### Catalog (public, no auth)
 - `GET /api/v1/products?limit=20&cursor=…` returns `{"data": [ProductListItem], "next_cursor": str | null}`.
@@ -547,6 +581,17 @@ These are settings, so changing a value needs only `.env`.
 ---
 
 ## 7. Progress & Decisions Log
+
+- **2026-12-09**: Checkout Step 2 built:
+  - `PaymentProvider` interface with simulated and Razorpay implementations. The simulated provider speaks Razorpay's webhook format and has a checkout page (pay / fail / cancel).
+  - Endpoints: `POST /orders/{id}/payments`, signed `POST /webhooks/{provider}` (dedupe on event id, inline atomic processing), `POST /orders/{id}/cancel`, `GET /orders` (cursor) and `GET /orders/{id}`.
+  - Unpaid-order expiry sweep in the API process (`ORDER_EXPIRY_SWEEP_SECONDS`, `SKIP LOCKED`).
+  - Migration `0007`: `payments.provider` adds `simulated`; `orders.cancellation_reason` + `cancelled_at` with CHECKs; one open attempt per order; partial expiry index.
+  - Order responses gain `payment`, `cancellation_reason`, `cancelled_at` and `refund_due` (additive).
+- **2026-12-09**: Decisions made while implementing Step 2 (no new dependencies):
+  - Webhooks are processed **inline** in one transaction instead of via an arq job, because processing is DB-only and fast and stays atomic.
+  - Expiry runs as an in-process sweeper; arq is deferred.
+  - A payment failure or cancel **cancels** the order and releases stock, as requested. A late success revives the order when stock allows (gateways let customers retry), otherwise the order stays cancelled with `refund_due`. Refunds and cancelling paid orders are not built yet.
 
 - **2026-12-09**: Checkout Step 1 built: `POST /api/v1/orders` (COD + online) with a required `Idempotency-Key`.
   - Locks the cart and inventory, re-prices from live data, refuses not-ok lines, quantities over the cap, changed totals (`expected_total`) and COD above ₹2,000.

@@ -43,6 +43,13 @@ class PaymentMethod(StrEnum):
 class PaymentProvider(StrEnum):
     RAZORPAY = "razorpay"
     COD = "cod"  # cash collected by the courier; no external gateway
+    SIMULATED = "simulated"  # local/test fake gateway speaking Razorpay's webhook format
+
+
+class CancellationReason(StrEnum):
+    CUSTOMER = "customer"  # POST /orders/{id}/cancel
+    PAYMENT_FAILED = "payment_failed"  # gateway reported a failed or cancelled payment
+    PAYMENT_EXPIRED = "payment_expired"  # unpaid past the stock hold window
 
 
 class PaymentStatus(StrEnum):

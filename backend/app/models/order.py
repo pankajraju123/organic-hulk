@@ -2,7 +2,15 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, String, UniqueConstraint, text
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    String,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import (
@@ -13,7 +21,7 @@ from app.db.base import (
     currency_column,
     enum_check,
 )
-from app.models.enums import OrderStatus, PaymentMethod
+from app.models.enums import CancellationReason, OrderStatus, PaymentMethod
 
 # Created by migration 0001: 'ORD-' || IST year || '-' || zero-padded (min 6) global sequence.
 ORDER_NUMBER_DEFAULT = text("next_order_number()")
@@ -61,6 +69,19 @@ class Order(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             name="gst_state_codes_format",
         ),
         CheckConstraint("total_amount = subtotal_amount + shipping_amount", name="total_matches"),
+        enum_check("cancellation_reason", CancellationReason),
+        CheckConstraint(
+            "(cancelled_at IS NULL) = (cancellation_reason IS NULL)", name="cancellation_complete"
+        ),
+        CheckConstraint(
+            "status <> 'cancelled' OR cancelled_at IS NOT NULL", name="cancelled_has_reason"
+        ),
+        # The expiry sweep scans only unpaid online orders.
+        Index(
+            "ix_orders_pending_payment_expiry",
+            "reservation_expires_at",
+            postgresql_where=text("status = 'pending_payment'"),
+        ),
     )
 
     number: Mapped[str] = mapped_column(
@@ -91,6 +112,8 @@ class Order(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     billing_address: Mapped[dict[str, Any] | None]
     idempotency_key: Mapped[str] = mapped_column(String(255))
     reservation_expires_at: Mapped[datetime | None]
+    cancellation_reason: Mapped[str | None] = mapped_column(String(20))
+    cancelled_at: Mapped[datetime | None]
 
     items: Mapped[list["OrderItem"]] = relationship(
         back_populates="order", lazy="raise", cascade="all, delete-orphan"

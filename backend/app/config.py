@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     # Checkout (SOT §4 "Checkout"). PROVISIONAL owner defaults, adjustable later.
     cod_max_order_amount: int = Field(default=200_000, ge=0)  # ₹2,000; COD refused above it
     payment_hold_minutes: int = Field(default=15, ge=5, le=60)  # stock hold for unpaid online
+    # How often the API process cancels unpaid online orders past their hold (0 = off).
+    order_expiry_sweep_seconds: int = Field(default=60, ge=0, le=3600)
     # simulated = built-in fake gateway (no keys/KYC), local/test only; razorpay = real gateway.
     payment_provider: Literal["simulated", "razorpay"] = "simulated"
     razorpay_key_id: str | None = None

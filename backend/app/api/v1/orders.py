@@ -1,12 +1,14 @@
+import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_session
 from app.config import Settings, get_settings
-from app.models import Order, OrderItem, User
+from app.core.errors import AppError
+from app.models import Order, OrderItem, Payment, User
 from app.schemas.catalog import Money
 from app.schemas.errors import ErrorResponse
 from app.schemas.order import (
@@ -14,18 +16,63 @@ from app.schemas.order import (
     GstBreakdown,
     OrderGst,
     OrderItemOut,
+    OrderList,
     OrderOut,
+    OrderSummaryOut,
+    PaymentSessionOut,
+    PaymentSummaryOut,
     PlaceOrder,
     ShippingAddressOut,
 )
+from app.services import catalog as catalog_service
 from app.services import orders as orders_service
+from app.services import payments as payments_service
+from app.services.payment_providers import (
+    PaymentProvider,
+    RazorpayProvider,
+    get_payment_provider,
+)
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 
 REPLAYED_HEADER = "Idempotent-Replayed"
 
 
-def _render(order: Order, items: list[OrderItem]) -> dict[str, Any]:
+_AUTH_ERRORS: dict[int | str, dict[str, Any]] = {
+    401: {"model": ErrorResponse, "description": "`unauthenticated` or `token_expired`."},
+    403: {"model": ErrorResponse, "description": "`account_disabled`."},
+}
+_REPLAY_HEADERS = {
+    "headers": {
+        REPLAYED_HEADER: {
+            "description": "`true` on a replayed response.",
+            "schema": {"type": "string"},
+        }
+    }
+}
+
+IdempotencyKeyHeader = Annotated[
+    str,
+    Header(
+        alias="Idempotency-Key",
+        pattern=IDEMPOTENCY_KEY_PATTERN,
+        description="A UUID generated once per user action; reuse it on retries.",
+    ),
+]
+
+
+def _provider(settings: Annotated[Settings, Depends(get_settings)]) -> PaymentProvider:
+    return get_payment_provider(settings)
+
+
+def _respond(
+    result: orders_service.PlacementResult | payments_service.PaymentResult,
+) -> JSONResponse:
+    headers = {REPLAYED_HEADER: "true"} if result.replayed else {}
+    return JSONResponse(result.body, status_code=result.status_code, headers=headers)
+
+
+def _render(order: Order, items: list[OrderItem], payment: Payment | None) -> dict[str, Any]:
     def money(amount: int) -> Money:
         return Money(amount=amount, currency=order.currency)
 
@@ -76,6 +123,21 @@ def _render(order: Order, items: list[OrderItem]) -> dict[str, Any]:
         shipping_address=ShippingAddressOut(**order.shipping_address),
         payment_expires_at=order.reservation_expires_at,
         created_at=order.created_at,
+        payment=(
+            PaymentSummaryOut(
+                id=payment.id,
+                provider=payment.provider,  # type: ignore[arg-type]
+                status=payment.status,  # type: ignore[arg-type]
+                amount=money(payment.amount),
+            )
+            if payment is not None
+            else None
+        ),
+        cancellation_reason=order.cancellation_reason,  # type: ignore[arg-type]
+        cancelled_at=order.cancelled_at,
+        refund_due=(
+            order.status == "cancelled" and payment is not None and payment.status == "succeeded"
+        ),
     )
     return out.model_dump(mode="json")
 
@@ -94,16 +156,8 @@ def _render(order: Order, items: list[OrderItem]) -> dict[str, Any]:
         f"(with `{REPLAYED_HEADER}: true`)."
     ),
     responses={
-        201: {
-            "headers": {
-                REPLAYED_HEADER: {
-                    "description": "`true` on a replayed response.",
-                    "schema": {"type": "string"},
-                }
-            }
-        },
-        401: {"model": ErrorResponse, "description": "`unauthenticated` or `token_expired`."},
-        403: {"model": ErrorResponse, "description": "`account_disabled`."},
+        201: _REPLAY_HEADERS,
+        **_AUTH_ERRORS,
         404: {"model": ErrorResponse, "description": "`address_not_found`."},
         409: {
             "model": ErrorResponse,
@@ -129,14 +183,7 @@ def _render(order: Order, items: list[OrderItem]) -> dict[str, Any]:
 )
 async def place_order(
     body: PlaceOrder,
-    idempotency_key: Annotated[
-        str,
-        Header(
-            alias="Idempotency-Key",
-            pattern=IDEMPOTENCY_KEY_PATTERN,
-            description="A UUID generated once per checkout attempt; reuse it on retries.",
-        ),
-    ],
+    idempotency_key: IdempotencyKeyHeader,
     user: Annotated[User, Depends(get_current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
@@ -155,5 +202,170 @@ async def place_order(
         ),
         _render,
     )
-    headers = {REPLAYED_HEADER: "true"} if result.replayed else {}
-    return JSONResponse(result.body, status_code=result.status_code, headers=headers)
+    return _respond(result)
+
+
+@router.get(
+    "",
+    response_model=OrderList,
+    summary="The signed-in user's orders, newest first (cursor-paginated)",
+    responses={
+        **_AUTH_ERRORS,
+        422: {
+            "model": ErrorResponse,
+            "description": "`validation_error` (bad `limit`) or `invalid_cursor`.",
+        },
+    },
+)
+async def list_orders(
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    cursor: Annotated[str | None, Query(max_length=512)] = None,
+) -> OrderList:
+    try:
+        rows, next_cursor = await orders_service.list_orders(session, user.id, limit, cursor)
+    except catalog_service.InvalidCursorError as exc:
+        raise AppError(
+            422,
+            "invalid_cursor",
+            "The pagination cursor is invalid.",
+            [{"field": "cursor", "issue": "invalid"}],
+        ) from exc
+    return OrderList(
+        data=[
+            OrderSummaryOut(
+                id=row.order.id,
+                number=row.order.number,
+                status=row.order.status,  # type: ignore[arg-type]
+                payment_method=row.order.payment_method,  # type: ignore[arg-type]
+                total=Money(amount=row.order.total_amount, currency=row.order.currency),
+                item_count=row.item_count,
+                first_item_title=row.first_item_title,
+                payment_expires_at=row.order.reservation_expires_at,
+                created_at=row.order.created_at,
+            )
+            for row in rows
+        ],
+        next_cursor=next_cursor,
+    )
+
+
+@router.get(
+    "/{order_id}",
+    response_model=OrderOut,
+    summary="One of the signed-in user's orders",
+    responses={
+        **_AUTH_ERRORS,
+        404: {"model": ErrorResponse, "description": "`order_not_found`."},
+        422: {"model": ErrorResponse, "description": "`validation_error` (bad order id)."},
+    },
+)
+async def get_order(
+    order_id: uuid.UUID,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> JSONResponse:
+    order, items, payment = await orders_service.get_order(session, user.id, order_id)
+    return JSONResponse(_render(order, items, payment))
+
+
+@router.post(
+    "/{order_id}/cancel",
+    response_model=OrderOut,
+    summary="Cancel an order before payment or dispatch. Requires Idempotency-Key.",
+    description=(
+        "`pending_payment` (online): the held stock is released. `confirmed` (COD): the stock "
+        "is put back. Open payment attempts are marked failed. Cancelling an already "
+        "cancelled order returns it unchanged. Paid or later orders: `409`."
+    ),
+    responses={
+        200: _REPLAY_HEADERS,
+        **_AUTH_ERRORS,
+        404: {"model": ErrorResponse, "description": "`order_not_found`."},
+        409: {
+            "model": ErrorResponse,
+            "description": "`order_not_cancellable` (`meta.status`) or `idempotency_in_progress`.",
+        },
+        422: {
+            "model": ErrorResponse,
+            "description": "`validation_error` or `idempotency_key_mismatch`.",
+        },
+    },
+)
+async def cancel_order(
+    order_id: uuid.UUID,
+    idempotency_key: IdempotencyKeyHeader,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> JSONResponse:
+    return _respond(
+        await orders_service.cancel_order(session, user.id, order_id, idempotency_key, _render)
+    )
+
+
+@router.post(
+    "/{order_id}/payments",
+    response_model=PaymentSessionOut,
+    summary="Start (or resume) the online payment for a pending order. Requires Idempotency-Key.",
+    description=(
+        "Creates the gateway order on first call and returns how to open checkout: "
+        "`checkout_url` for the simulated provider (local/test), `razorpay_key_id` + "
+        "`provider_order_id` for Razorpay. While an attempt is open, it is returned again. "
+        "The order becomes `paid` (or `cancelled`) only via the gateway's verified webhook."
+    ),
+    responses={
+        200: _REPLAY_HEADERS,
+        **_AUTH_ERRORS,
+        404: {"model": ErrorResponse, "description": "`order_not_found`."},
+        409: {
+            "model": ErrorResponse,
+            "description": (
+                "`order_not_payable` (COD, already paid or cancelled), "
+                "`payment_window_expired` or `idempotency_in_progress`."
+            ),
+        },
+        422: {
+            "model": ErrorResponse,
+            "description": "`validation_error` or `idempotency_key_mismatch`.",
+        },
+        502: {"model": ErrorResponse, "description": "`payment_provider_error`."},
+    },
+)
+async def start_payment(
+    order_id: uuid.UUID,
+    request: Request,
+    idempotency_key: IdempotencyKeyHeader,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    provider: Annotated[PaymentProvider, Depends(_provider)],
+) -> JSONResponse:
+    def render(order: Order, payment: Payment) -> dict[str, Any]:
+        simulated = payment.provider == "simulated"
+        assert order.reservation_expires_at is not None and payment.provider_order_id
+        return PaymentSessionOut(
+            payment_id=payment.id,
+            order_id=order.id,
+            order_number=order.number,
+            provider=payment.provider,  # type: ignore[arg-type]
+            provider_order_id=payment.provider_order_id,
+            status=payment.status,  # type: ignore[arg-type]
+            amount=Money(amount=payment.amount, currency=payment.currency),
+            expires_at=order.reservation_expires_at,
+            checkout_url=(
+                str(
+                    request.url_for(
+                        "simulated_checkout_page", provider_order_id=payment.provider_order_id
+                    )
+                )
+                if simulated
+                else None
+            ),
+            razorpay_key_id=provider.key_id if isinstance(provider, RazorpayProvider) else None,
+        ).model_dump(mode="json")
+
+    return _respond(
+        await payments_service.start_payment(
+            session, provider, user.id, order_id, idempotency_key, render
+        )
+    )

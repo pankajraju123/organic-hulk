@@ -69,18 +69,32 @@ class ShippingAddressOut(StrictModel):
     pincode: str
 
 
+OrderStatusLiteral = Literal[
+    "pending_payment",
+    "confirmed",
+    "paid",
+    "fulfilled",
+    "cancelled",
+    "refunded",
+    "partially_refunded",
+]
+CancellationReasonLiteral = Literal["customer", "payment_failed", "payment_expired"]
+PaymentStatusLiteral = Literal[
+    "requires_action", "processing", "succeeded", "failed", "refunded", "partially_refunded"
+]
+
+
+class PaymentSummaryOut(StrictModel):
+    id: uuid.UUID
+    provider: Literal["cod", "simulated", "razorpay"]
+    status: PaymentStatusLiteral
+    amount: Money
+
+
 class OrderOut(StrictModel):
     id: uuid.UUID
     number: str = Field(examples=["ORD-2026-000001"])
-    status: Literal[
-        "pending_payment",
-        "confirmed",
-        "paid",
-        "fulfilled",
-        "cancelled",
-        "refunded",
-        "partially_refunded",
-    ]
+    status: OrderStatusLiteral
     payment_method: Literal["cod", "online"]
     items: list[OrderItemOut]
     subtotal: Money
@@ -93,3 +107,53 @@ class OrderOut(StrictModel):
         "held stock released. Null for COD."
     )
     created_at: datetime
+    payment: PaymentSummaryOut | None = Field(
+        description="Latest payment attempt (COD: created at placement; online: after "
+        "POST /orders/{id}/payments). Null for an online order not yet started."
+    )
+    cancellation_reason: CancellationReasonLiteral | None
+    cancelled_at: datetime | None
+    refund_due: bool = Field(
+        description="True when a payment succeeded but the order stayed cancelled. "
+        "Refunds are handled manually for now."
+    )
+
+
+class OrderSummaryOut(StrictModel):
+    id: uuid.UUID
+    number: str
+    status: OrderStatusLiteral
+    payment_method: Literal["cod", "online"]
+    total: Money
+    item_count: int = Field(description="Total units across all lines.")
+    first_item_title: str
+    payment_expires_at: datetime | None
+    created_at: datetime
+
+
+class OrderList(StrictModel):
+    data: list[OrderSummaryOut] = Field(description="Newest first.")
+    next_cursor: str | None = Field(description="Pass as `cursor` for the next page; null at end.")
+
+
+class PaymentSessionOut(StrictModel):
+    """How the client opens the gateway's checkout for this attempt."""
+
+    payment_id: uuid.UUID
+    order_id: uuid.UUID
+    order_number: str
+    provider: Literal["simulated", "razorpay"]
+    provider_order_id: str
+    status: PaymentStatusLiteral
+    amount: Money
+    expires_at: datetime = Field(description="Pay before this, or the order is cancelled.")
+    checkout_url: str | None = Field(
+        description="simulated: open this page (browser / WebView) to pay, fail or cancel."
+    )
+    razorpay_key_id: str | None = Field(
+        description="razorpay: open Razorpay Checkout with this key and `provider_order_id`."
+    )
+
+
+class WebhookAck(StrictModel):
+    status: Literal["processed", "ignored", "duplicate"]

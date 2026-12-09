@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -9,6 +11,7 @@ from app.api.v1 import api_router
 from app.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.request_id import request_id_middleware
+from app.workers.expiry import sweep_forever
 
 
 @asynccontextmanager
@@ -19,9 +22,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.redis = Redis.from_url(
         str(settings.redis_url), socket_connect_timeout=2, socket_timeout=2
     )
+    sweeper = None
+    if settings.order_expiry_sweep_seconds:
+        sweeper = asyncio.create_task(
+            sweep_forever(app.state.sessionmaker, settings.order_expiry_sweep_seconds)
+        )
     try:
         yield
     finally:
+        if sweeper is not None:
+            sweeper.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await sweeper
         await app.state.redis.aclose()
         await app.state.engine.dispose()
 

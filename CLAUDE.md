@@ -22,6 +22,6 @@ Product-selling platform: a Flutter mobile app (iOS + Android, top priority) and
 - IDs are UUIDs. Timestamps are UTC.
 - All errors use the `{"error": {code, message, details, request_id}}` envelope.
 - `Idempotency-Key` is required on order, payment, cancel and refund POSTs.
-- Razorpay payment status changes only via verified, deduplicated webhooks (COD is settled on cash collection).
+- Online payment status (Razorpay or simulated) changes only via verified, deduplicated webhooks; the simulated checkout page goes through the same webhook handler. COD is settled on cash collection.
 - API changes regenerate `backend/openapi.json` in the same change. Never hand-edit generated clients.
 - Migrations are append-only. Every behavior change gets a test.

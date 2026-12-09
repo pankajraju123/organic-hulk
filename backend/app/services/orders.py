@@ -3,7 +3,11 @@
 One transaction: claim the Idempotency-Key, lock the cart and the inventory rows (in
 variant_id order, so concurrent checkouts can't deadlock), re-price the cart from live
 data, validate it, then write the order, its line snapshots and the stock change.
-No external calls happen here; the online payment is started separately (Checkout Step 2).
+No external calls happen here; the online payment is started separately
+(`app/services/payments.py`).
+
+Also: the order state transitions that move stock (SOT §3 inventory + state machine):
+customer cancel, unpaid expiry, and the helpers the payment webhook uses.
 """
 
 import uuid
@@ -12,8 +16,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.config import Settings
 from app.core.errors import AppError
@@ -21,6 +26,7 @@ from app.core.india import GST_STATES
 from app.db.ids import uuid7
 from app.models import Cart, CartItem, Inventory, Order, OrderItem, Payment
 from app.models.enums import (
+    CancellationReason,
     CartStatus,
     OrderStatus,
     PaymentMethod,
@@ -30,6 +36,7 @@ from app.models.enums import (
 from app.services import cart as cart_service
 from app.services import idempotency
 from app.services.addresses import get_address
+from app.services.catalog import decode_cursor, encode_cursor
 from app.services.gst import included_gst, shipping_gst_rate_bps, split_gst
 
 ORDERS_PATH = "/api/v1/orders"
@@ -50,7 +57,9 @@ class PlacementResult:
     replayed: bool
 
 
-Render = Callable[[Order, list[OrderItem]], dict[str, Any]]
+Render = Callable[[Order, list[OrderItem], Payment | None], dict[str, Any]]
+
+OPEN_PAYMENT_STATUSES = (PaymentStatus.REQUIRES_ACTION.value, PaymentStatus.PROCESSING.value)
 
 
 def _issue(index: int, line: cart_service.CartLine, issue: str, max_qty: int) -> dict[str, Any]:
@@ -272,17 +281,17 @@ async def place_order(
     session.add(order)
     await session.flush()  # the order row must exist before its items and payment
     session.add_all(items)
+    payment = None
     if is_cod:
-        session.add(
-            Payment(
-                id=uuid7(),
-                order_id=order.id,
-                provider=PaymentProvider.COD.value,
-                status=PaymentStatus.PROCESSING.value,
-                amount=order.total_amount,
-                currency=order.currency,
-            )
+        payment = Payment(
+            id=uuid7(),
+            order_id=order.id,
+            provider=PaymentProvider.COD.value,
+            status=PaymentStatus.PROCESSING.value,
+            amount=order.total_amount,
+            currency=order.currency,
         )
+        session.add(payment)
 
     # COD commits stock now; online holds it until the payment succeeds or the hold expires.
     for line in view.lines:
@@ -299,7 +308,254 @@ async def place_order(
 
     await session.flush()
     await session.refresh(order, ["number", "created_at"])
-    body = render(order, items)
+    body = render(order, items, payment)
     await idempotency.complete(session, user_id, idempotency_key, 201, body)
     await session.commit()
     return PlacementResult(201, body, replayed=False)
+
+
+# ── Stock-moving transitions (callers hold the order row lock) ──────────────────
+
+
+def order_not_found() -> AppError:
+    return AppError(404, "order_not_found", "Order not found.")
+
+
+async def lock_order(session: AsyncSession, order_id: uuid.UUID) -> Order:
+    """SELECT ... FOR UPDATE, refreshing any stale copy in the session."""
+    order = await session.scalar(
+        select(Order)
+        .where(Order.id == order_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    assert order is not None
+    return order
+
+
+async def order_items(session: AsyncSession, order_id: uuid.UUID) -> list[OrderItem]:
+    rows = await session.scalars(
+        select(OrderItem).where(OrderItem.order_id == order_id).order_by(OrderItem.id)
+    )
+    return list(rows)
+
+
+async def latest_payment(session: AsyncSession, order_id: uuid.UUID) -> Payment | None:
+    return await session.scalar(
+        select(Payment)
+        .where(Payment.order_id == order_id)
+        .order_by(Payment.created_at.desc(), Payment.id.desc())
+        .limit(1)
+        .execution_options(populate_existing=True)
+    )
+
+
+async def _move_stock(
+    session: AsyncSession, order_id: uuid.UUID, on_hand_sign: int, reserved_sign: int
+) -> None:
+    """Apply sign × quantity per line. Inventory rows are locked in variant_id order."""
+    items = await order_items(session, order_id)
+    quantities: dict[uuid.UUID, int] = {}
+    for item in items:
+        quantities[item.variant_id] = quantities.get(item.variant_id, 0) + item.quantity
+    for variant_id in sorted(quantities):
+        qty = quantities[variant_id]
+        await session.execute(
+            update(Inventory)
+            .where(Inventory.variant_id == variant_id)
+            .values(
+                on_hand=Inventory.on_hand + on_hand_sign * qty,
+                reserved=Inventory.reserved + reserved_sign * qty,
+            )
+        )
+
+
+async def commit_held_stock(session: AsyncSession, order: Order) -> None:
+    """Online payment succeeded: the held units leave the warehouse."""
+    await _move_stock(session, order.id, on_hand_sign=-1, reserved_sign=-1)
+
+
+async def try_recommit_stock(session: AsyncSession, order: Order) -> bool:
+    """A payment succeeded after its order was cancelled for non-payment (stock already
+    released). Take the stock again if every line is still available; else leave it."""
+    items = await order_items(session, order.id)
+    needed: dict[uuid.UUID, int] = {}
+    for item in items:
+        needed[item.variant_id] = needed.get(item.variant_id, 0) + item.quantity
+    rows = (
+        await session.execute(
+            select(Inventory.variant_id, Inventory.on_hand - Inventory.reserved)
+            .where(Inventory.variant_id.in_(needed))
+            .order_by(Inventory.variant_id)
+            .with_for_update()
+        )
+    ).all()
+    available = dict(rows)  # type: ignore[arg-type]
+    if any(available.get(variant, 0) < qty for variant, qty in needed.items()):
+        return False
+    await _move_stock(session, order.id, on_hand_sign=-1, reserved_sign=0)
+    return True
+
+
+async def fail_open_payments(session: AsyncSession, order_id: uuid.UUID) -> None:
+    await session.execute(
+        update(Payment)
+        .where(Payment.order_id == order_id, Payment.status.in_(OPEN_PAYMENT_STATUSES))
+        .values(status=PaymentStatus.FAILED.value, updated_at=func.now())
+    )
+
+
+async def cancel_locked_order(
+    session: AsyncSession, order: Order, reason: CancellationReason
+) -> None:
+    """pending_payment: release the hold. confirmed (COD): put the stock back.
+    Open payment attempts are marked failed. Caller checks the status is cancellable."""
+    if order.status == OrderStatus.PENDING_PAYMENT:
+        await _move_stock(session, order.id, on_hand_sign=0, reserved_sign=-1)
+    elif order.status == OrderStatus.CONFIRMED:
+        await _move_stock(session, order.id, on_hand_sign=1, reserved_sign=0)
+    else:  # pragma: no cover - guarded by callers
+        raise AssertionError(f"cannot cancel an order in status {order.status}")
+    await fail_open_payments(session, order.id)
+    order.status = OrderStatus.CANCELLED.value
+    order.cancellation_reason = reason.value
+    order.cancelled_at = datetime.now(UTC)
+
+
+# ── Customer cancel ──────────────────────────────────────────────────────────
+
+CANCELLABLE = (OrderStatus.PENDING_PAYMENT.value, OrderStatus.CONFIRMED.value)
+
+
+async def cancel_order(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    order_id: uuid.UUID,
+    idempotency_key: str,
+    render: Render,
+) -> PlacementResult:
+    """Cancel before payment (online) or before dispatch (COD). Cancelling an already
+    cancelled order returns it unchanged. Paid orders need a refund (not built yet)."""
+    stored = await idempotency.claim(
+        session,
+        user_id,
+        idempotency_key,
+        "POST",
+        f"{ORDERS_PATH}/{order_id}/cancel",
+        idempotency.request_hash({}),
+    )
+    if stored is not None:
+        return PlacementResult(stored.status_code, stored.body, replayed=True)
+
+    owner = await session.scalar(select(Order.user_id).where(Order.id == order_id))
+    if owner != user_id:
+        raise order_not_found()
+    order = await lock_order(session, order_id)
+    if order.status in CANCELLABLE:
+        await cancel_locked_order(session, order, CancellationReason.CUSTOMER)
+        await session.flush()
+    elif order.status != OrderStatus.CANCELLED:
+        raise AppError(
+            409,
+            "order_not_cancellable",
+            "This order can no longer be cancelled."
+            if order.status != OrderStatus.PAID
+            else "Paid orders can't be cancelled here yet; refunds are not available.",
+            [{"field": None, "issue": "status", "meta": {"status": order.status}}],
+        )
+
+    body = render(
+        order, await order_items(session, order.id), await latest_payment(session, order.id)
+    )
+    await idempotency.complete(session, user_id, idempotency_key, 200, body)
+    await session.commit()
+    return PlacementResult(200, body, replayed=False)
+
+
+# ── Unpaid expiry ────────────────────────────────────────────────────────────
+
+EXPIRY_BATCH = 100
+
+
+async def expire_unpaid_orders(session: AsyncSession, now: datetime | None = None) -> int:
+    """Cancel up to EXPIRY_BATCH unpaid online orders past their hold and release the stock.
+
+    SKIP LOCKED: safe with several API processes sweeping at once, and never waits on an
+    order a webhook is settling right now. Returns how many were cancelled.
+    """
+    now = now or datetime.now(UTC)
+    orders = list(
+        await session.scalars(
+            select(Order)
+            .where(
+                Order.status == OrderStatus.PENDING_PAYMENT.value,
+                Order.reservation_expires_at <= now,
+            )
+            .order_by(Order.reservation_expires_at, Order.id)
+            .limit(EXPIRY_BATCH)
+            .with_for_update(skip_locked=True)
+            .execution_options(populate_existing=True)
+        )
+    )
+    for order in orders:
+        await cancel_locked_order(session, order, CancellationReason.PAYMENT_EXPIRED)
+    await session.commit()
+    return len(orders)
+
+
+# ── History ──────────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True, slots=True)
+class OrderSummary:
+    order: Order
+    item_count: int
+    first_item_title: str
+
+
+async def list_orders(
+    session: AsyncSession, user_id: uuid.UUID, limit: int, cursor: str | None
+) -> tuple[list[OrderSummary], str | None]:
+    """Newest first, keyset on (created_at, id). Raises catalog.InvalidCursorError."""
+    query = select(Order).where(Order.user_id == user_id)
+    if cursor is not None:
+        created_at, order_id = decode_cursor(cursor)
+        query = query.where(tuple_(Order.created_at, Order.id) < tuple_(created_at, order_id))
+    rows = list(
+        await session.scalars(
+            query.order_by(Order.created_at.desc(), Order.id.desc()).limit(limit + 1)
+        )
+    )
+    page, has_more = rows[:limit], len(rows) > limit
+    counts: dict[uuid.UUID, tuple[int, str]] = {}
+    if page:
+        first = aliased(OrderItem)
+        first_title = (
+            select(first.title)
+            .where(first.order_id == Order.id)
+            .order_by(first.id)
+            .limit(1)
+            .correlate(Order)
+            .scalar_subquery()
+        )
+        stats = await session.execute(
+            select(Order.id, func.sum(OrderItem.quantity), first_title)
+            .join(OrderItem, OrderItem.order_id == Order.id)
+            .where(Order.id.in_([o.id for o in page]))
+            .group_by(Order.id)
+        )
+        counts = {order_id: (int(qty), title) for order_id, qty, title in stats}
+    summaries = [OrderSummary(o, *counts[o.id]) for o in page]
+    next_cursor = encode_cursor(page[-1].created_at, page[-1].id) if has_more else None
+    return summaries, next_cursor
+
+
+async def get_order(
+    session: AsyncSession, user_id: uuid.UUID, order_id: uuid.UUID
+) -> tuple[Order, list[OrderItem], Payment | None]:
+    order = await session.scalar(
+        select(Order).where(Order.id == order_id, Order.user_id == user_id)
+    )
+    if order is None:  # another user's order looks exactly like a missing one
+        raise order_not_found()
+    return order, await order_items(session, order.id), await latest_payment(session, order.id)

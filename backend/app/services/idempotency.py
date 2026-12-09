@@ -112,3 +112,29 @@ async def complete(
     row.response_status = status_code
     row.response_body = body
     await session.flush()
+
+
+async def stored_response(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    key: str,
+    method: str,
+    path: str,
+    body_hash: str,
+) -> StoredResponse | None:
+    """Read-only peek: the completed response for this key, if any (no lock taken).
+
+    Lets a handler replay before doing work that must not run twice (e.g. a gateway call).
+    """
+    row = await session.scalar(
+        select(IdempotencyKey).where(IdempotencyKey.user_id == user_id, IdempotencyKey.key == key)
+    )
+    if row is None or row.status != IdempotencyStatus.COMPLETED or row.response_status is None:
+        return None
+    if (row.request_method, row.request_path, row.request_hash) != (method, path, body_hash):
+        raise AppError(
+            422,
+            "idempotency_key_mismatch",
+            "This Idempotency-Key was already used with a different request.",
+        )
+    return StoredResponse(row.response_status, row.response_body or {})

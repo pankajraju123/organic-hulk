@@ -1,7 +1,15 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, String, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    String,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import (
@@ -18,7 +26,8 @@ from app.models.enums import PaymentProvider, PaymentStatus
 class Payment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """One row per payment attempt.
 
-    razorpay: status changes only via verified webhooks. cod: succeeded when cash is collected.
+    razorpay/simulated: status changes only via verified webhooks.
+    cod: succeeded when cash is collected.
     """
 
     __tablename__ = "payments"
@@ -29,6 +38,13 @@ class Payment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         UniqueConstraint("provider", "provider_payment_id"),
         UniqueConstraint("provider", "provider_order_id"),
         CheckConstraint("amount > 0", name="amount_positive"),
+        # At most one open attempt per order; settled attempts stay as history.
+        Index(
+            "uq_payments_open_order_id",
+            "order_id",
+            unique=True,
+            postgresql_where=text("status IN ('requires_action', 'processing')"),
+        ),
     )
 
     order_id: Mapped[uuid.UUID] = mapped_column(
