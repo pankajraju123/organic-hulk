@@ -4,26 +4,20 @@ Runs in a throwaway database (created and dropped here), so the dev database is 
 Skipped only when no DATABASE_URL is configured at all; an unreachable server fails the test.
 """
 
-import asyncio
 import re
-import uuid
-from collections.abc import Coroutine, Iterator
-from pathlib import Path
-from typing import Any
+from collections.abc import Iterator
 
 import asyncpg
 import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import CheckConstraint
-from sqlalchemy.engine import make_url
 
 from app.models import Base
-from tests.conftest import REAL_DATABASE_URL
+from tests.db_utils import alembic_config, fetch, plain_dsn, run, throwaway_database
 
 pytestmark = pytest.mark.db
 
-BACKEND_DIR = Path(__file__).resolve().parents[1]
 EXPECTED_TABLES = {
     "alembic_version",
     "users",
@@ -39,53 +33,16 @@ EXPECTED_TABLES = {
     "idempotency_keys",
 }
 
-
-def _plain_dsn(sqlalchemy_url: str) -> str:
-    """postgresql+asyncpg://... -> postgresql://... for asyncpg.connect."""
-    url = make_url(sqlalchemy_url).set(drivername="postgresql")
-    return url.render_as_string(hide_password=False)
-
-
 TempDatabase = tuple[Config, str]
 
-
-def _run[T](coro: Coroutine[Any, Any, T]) -> T:
-    return asyncio.run(coro)
-
-
-async def _fetch(dsn: str, sql: str, *args: object) -> list[asyncpg.Record]:
-    conn = await asyncpg.connect(dsn)
-    try:
-        return await conn.fetch(sql, *args)
-    finally:
-        await conn.close()
-
-
-async def _execute(dsn: str, sql: str, *args: object) -> None:
-    conn = await asyncpg.connect(dsn)
-    try:
-        await conn.execute(sql, *args)
-    finally:
-        await conn.close()
+# Aliases keep the test bodies below unchanged.
+_run, _fetch = run, fetch
 
 
 @pytest.fixture
 def temp_database() -> Iterator[TempDatabase]:
-    if not REAL_DATABASE_URL:
-        pytest.skip("No DATABASE_URL configured; start docker compose and create .env")
-
-    name = f"migration_test_{uuid.uuid4().hex[:12]}"
-    admin_dsn = _plain_dsn(REAL_DATABASE_URL)
-    test_url = make_url(REAL_DATABASE_URL).set(database=name)
-
-    _run(_execute(admin_dsn, f'CREATE DATABASE "{name}"'))
-    cfg = Config(str(BACKEND_DIR / "alembic.ini"))
-    cfg.set_main_option("sqlalchemy.url", test_url.render_as_string(hide_password=False))
-    cfg.attributes["configure_logger"] = False
-    try:
-        yield cfg, _plain_dsn(test_url.render_as_string(hide_password=False))
-    finally:
-        _run(_execute(admin_dsn, f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+    with throwaway_database("migration_test") as url:
+        yield alembic_config(url), plain_dsn(url)
 
 
 def _public_tables(dsn: str) -> set[str]:

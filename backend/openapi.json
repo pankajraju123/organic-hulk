@@ -83,6 +83,26 @@
         "title": "ErrorResponse",
         "type": "object"
       },
+      "GstSlab": {
+        "additionalProperties": false,
+        "properties": {
+          "rate_above_bps": {
+            "description": "Rate when the taxable value exceeds the threshold.",
+            "title": "Rate Above Bps",
+            "type": "integer"
+          },
+          "threshold": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Per-unit taxable value at the base rate."
+          }
+        },
+        "required": [
+          "threshold",
+          "rate_above_bps"
+        ],
+        "title": "GstSlab",
+        "type": "object"
+      },
       "HealthChecks": {
         "additionalProperties": false,
         "properties": {
@@ -122,6 +142,263 @@
         ],
         "title": "HealthResponse",
         "type": "object"
+      },
+      "Money": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "description": "Integer minor units (paise for INR).",
+            "examples": [
+              49900
+            ],
+            "title": "Amount",
+            "type": "integer"
+          },
+          "currency": {
+            "description": "ISO 4217 code.",
+            "examples": [
+              "INR"
+            ],
+            "title": "Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "currency"
+        ],
+        "title": "Money",
+        "type": "object"
+      },
+      "ProductDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "gst": {
+            "$ref": "#/components/schemas/ProductGst"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "in_stock": {
+            "title": "In Stock",
+            "type": "boolean"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "variants": {
+            "description": "Sellable variants, cheapest first.",
+            "items": {
+              "$ref": "#/components/schemas/VariantDetail"
+            },
+            "title": "Variants",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "description",
+          "gst",
+          "in_stock",
+          "variants"
+        ],
+        "title": "ProductDetail",
+        "type": "object"
+      },
+      "ProductGst": {
+        "additionalProperties": false,
+        "properties": {
+          "hsn_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Code"
+          },
+          "prices_include_gst": {
+            "const": true,
+            "default": true,
+            "title": "Prices Include Gst",
+            "type": "boolean"
+          },
+          "rate_bps": {
+            "description": "Base GST rate in basis points (1800 = 18%).",
+            "title": "Rate Bps",
+            "type": "integer"
+          },
+          "slab": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GstSlab"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional price-based slab (e.g. apparel)."
+          }
+        },
+        "required": [
+          "hsn_code",
+          "rate_bps",
+          "slab"
+        ],
+        "title": "ProductGst",
+        "type": "object"
+      },
+      "ProductList": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ProductListItem"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "data",
+          "next_cursor"
+        ],
+        "title": "ProductList",
+        "type": "object"
+      },
+      "ProductListItem": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "in_stock": {
+            "description": "True if any sellable variant has available stock.",
+            "title": "In Stock",
+            "type": "boolean"
+          },
+          "max_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Highest GST-inclusive price among sellable variants."
+          },
+          "min_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Lowest GST-inclusive price among sellable variants."
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "min_price",
+          "max_price",
+          "in_stock"
+        ],
+        "title": "ProductListItem",
+        "type": "object"
+      },
+      "VariantDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "available_quantity": {
+            "description": "on_hand - reserved, never negative.",
+            "minimum": 0.0,
+            "title": "Available Quantity",
+            "type": "integer"
+          },
+          "gst_included": {
+            "$ref": "#/components/schemas/Money",
+            "description": "GST contained in one unit's price."
+          },
+          "gst_rate_bps": {
+            "description": "Effective GST rate for this price (after any slab).",
+            "title": "Gst Rate Bps",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "in_stock": {
+            "title": "In Stock",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": true,
+            "title": "Options",
+            "type": "object"
+          },
+          "price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "GST-inclusive unit price."
+          },
+          "sku": {
+            "title": "Sku",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sku",
+          "name",
+          "options",
+          "price",
+          "gst_rate_bps",
+          "gst_included",
+          "available_quantity",
+          "in_stock"
+        ],
+        "title": "VariantDetail",
+        "type": "object"
       }
     }
   },
@@ -159,6 +436,122 @@
         "summary": "Check API, PostgreSQL and Redis connectivity",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/api/v1/products": {
+      "get": {
+        "operationId": "list_products_api_v1_products_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`validation_error` (bad `limit`) or `invalid_cursor`."
+          }
+        },
+        "summary": "List visible products (newest first, cursor-paginated)",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/products/{slug}": {
+      "get": {
+        "operationId": "get_product_api_v1_products__slug__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`product_not_found`."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`validation_error` (malformed slug)."
+          }
+        },
+        "summary": "Product detail with sellable variants, GST and available stock",
+        "tags": [
+          "catalog"
         ]
       }
     }

@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from redis.asyncio import Redis
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.api.v1 import api_router
 from app.config import get_settings
@@ -15,6 +15,7 @@ from app.core.request_id import request_id_middleware
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     app.state.engine = create_async_engine(str(settings.database_url), pool_pre_ping=True)
+    app.state.sessionmaker = async_sessionmaker(app.state.engine, expire_on_commit=False)
     app.state.redis = Redis.from_url(
         str(settings.redis_url), socket_connect_timeout=2, socket_timeout=2
     )

@@ -95,13 +95,13 @@ Conventions for all tables:
   - Example: 5% when a piece's taxable value is ≤ ₹2,500, else 18%. Set `gst_rate_bps = 500`, `gst_slab_threshold_amount = 250000`, `gst_rate_above_slab_bps = 1800`.
   - The slab compares the **taxable value at the base rate** (`unit_price / (1 + base rate)`) with the threshold. Rates are data, not code: verify them with your CA.
 - **Line tax** = `round_half_up(line_total × rate / (10000 + rate))` paise, using the effective (post-slab) rate. The rate, HSN and tax are **snapshotted** on the order item.
-- **Place of supply** = the delivery address state (2-digit GST state code, e.g. `29` Karnataka, `27` Maharashtra). The seller state comes from the `SELLER_STATE_CODE` setting and is snapshotted on the order.
+- **Place of supply** = the delivery address state (2-digit GST state code, e.g. `29` Karnataka, `27` Maharashtra). The seller state comes from the `SELLER_STATE_CODE` setting and is snapshotted on the order. **Status: PENDING.** The owner hasn't confirmed the registration state yet (asked 2026-12-09), so **checkout must refuse to place orders until it is set**.
   - **Intra-state** (same state): CGST + SGST, half each. The odd paisa goes to SGST.
   - **Inter-state**: IGST only.
   - The DB enforces this with `CHECK`s, on lines and on the order.
 - **Delivery charge (confirmed 2026-12-09):**
   - **Free** when the GST-inclusive subtotal is **≥ `FREE_DELIVERY_THRESHOLD_AMOUNT`**. Otherwise a flat `DELIVERY_CHARGE_AMOUNT` applies.
-  - Both are settings in paise, and the current values (₹499 / ₹49) are **provisional**.
+  - Both are settings in paise: **₹499 free-delivery threshold and ₹49 fee, confirmed 2026-12-09** (`49900` / `4900`).
   - The fee is GST-inclusive. Delivery is part of a composite supply, so it is taxed at the **principal line's rate**: the highest `line_total_amount`, with ties going to the higher rate.
   - It is stored as `shipping_gst_rate_bps` and `shipping_tax_amount` and split the same way as the lines.
 - **Order totals:** `total = subtotal + shipping` (tax is never added on top).
@@ -294,6 +294,23 @@ Storage for the `Idempotency-Key` rules in §4.
 - `GET /api/v1/health`: no auth. Returns `200 {"status":"ok","checks":{"postgres":"ok","redis":"ok"}}`, or `503` `service_unavailable` with `details[].field` naming each unreachable dependency. Each check has a timeout of `HEALTH_CHECK_TIMEOUT_SECONDS` (default 2s).
 - Docs are served at `/api/v1/docs` and the live spec at `/api/v1/openapi.json`.
 
+### Catalog (public, no auth)
+- `GET /api/v1/products?limit=20&cursor=…` returns `{"data": [ProductListItem], "next_cursor": str | null}`.
+  - Sorted newest first. Keyset pagination on `(created_at, id)`. `limit` is 1–100 (default 20).
+  - The `cursor` is opaque: never build or parse it on the client. A bad cursor returns `422` `invalid_cursor`.
+  - Item fields: `id`, `slug`, `title`, `min_price` and `max_price` (Money, over sellable variants only), and `in_stock`.
+- `GET /api/v1/products/{slug}` returns `ProductDetail`.
+  - `slug` must match `^[a-z0-9]+(-[a-z0-9]+)*$`; otherwise `422`. A hidden or unknown product returns `404` `product_not_found`.
+  - Product fields: `id`, `slug`, `title`, `description`, `in_stock`, and `gst` = `{prices_include_gst: true, hsn_code, rate_bps, slab: {threshold: Money, rate_above_bps} | null}`.
+  - `variants[]`, cheapest first, each with `id`, `sku`, `name` and `options`, plus:
+    - `price` (Money, GST-inclusive)
+    - `gst_rate_bps` (the effective rate for that price, after any slab)
+    - `gst_included` (Money: the GST inside one unit's price)
+    - `available_quantity` and `in_stock`
+- **Visibility:**
+  - A product is visible when `status = active` and it is not deleted, **and** it has at least one sellable variant (`is_active`, not deleted). Inactive or deleted variants never appear and never affect price ranges.
+  - **Available stock** = `max(on_hand - reserved, 0)`. Reserved stock (held by pending online orders) is never shown as available. A variant with no inventory row has 0 available.
+
 ### Idempotency keys
 - **Required** (`Idempotency-Key: <uuid>` header) on: `POST /orders`, `POST /payments`, `POST /orders/{id}/cancel`, `POST /refunds`. Optional on other `POST` requests.
 - Scope: `(user_id, key)`. Stored in Postgres with a request-body hash and the final response. Kept for 24h.
@@ -323,7 +340,7 @@ Storage for the `Idempotency-Key` rules in §4.
 - The FastAPI-generated spec is the contract. It is snapshotted to `backend/openapi.json` and committed.
 - Any change to a route, schema or error code regenerates the snapshot **in the same change**. CI fails if the snapshot is stale.
 - Web (`openapi-typescript`) and mobile (`openapi-generator` → `dart-dio`) clients are **generated** from the snapshot. Never hand-edit generated clients.
-- Every endpoint declares its response models **and** its error responses (with `code` values) in the spec.
+- Every endpoint declares its response models **and** its error responses (with `code` values) in the spec. Any endpoint with path, query or body parameters must declare `422: {"model": ErrorResponse}`, because FastAPI's default `HTTPValidationError` schema doesn't match our envelope. A test enforces that it never appears in the spec.
 - Within `/v1`, changes are additive only: new optional fields and new endpoints. Removing or renaming a field, or making it required, is breaking.
 
 ---
@@ -363,6 +380,13 @@ Storage for the `Idempotency-Key` rules in §4.
 ---
 
 ## 7. Progress & Decisions Log
+
+- **2026-12-09**: Catalog read endpoints: `GET /api/v1/products` (cursor-paginated) and `GET /api/v1/products/{slug}`.
+  - Added the `get_session` dependency (async sessionmaker in the lifespan) and `app/services/catalog.py`.
+  - The OpenAPI snapshot was refreshed, and a guard test keeps the default 422 schema out of the spec.
+  - Tests run against a throwaway migrated DB (`tests/db_utils.py` is shared with the migration test).
+- **2026-12-09**: **Confirmed** delivery: free at or above ₹499 (`49900` paise) subtotal, otherwise a flat ₹49 (`4900`) fee, GST-inclusive.
+- **2026-12-09**: GST registration state (`SELLER_STATE_CODE`) is **pending** at the owner's choice. The catalog doesn't need it; checkout must not go live without it.
 
 - **2026-12-09**: Migration `0002`:
   - Product GST price slab.
