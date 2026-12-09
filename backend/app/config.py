@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     default_currency: Literal["INR"] = "INR"  # SOT §3: INR confirmed, amounts in paise
     health_check_timeout_seconds: float = Field(default=2.0, gt=0, le=10)
 
-    # GST / delivery (SOT §3). Seller state is PENDING: checkout must refuse orders until set.
+    # GST / delivery (SOT §3). Seller state 02 = Himachal Pradesh; checkout refuses if unset.
     seller_state_code: str | None = Field(default=None, pattern=r"^[0-9]{2}$")  # e.g. "29"
     free_delivery_threshold_amount: int = Field(default=49_900, ge=0)  # ₹499, confirmed
     delivery_charge_amount: int = Field(default=4_900, ge=0)  # ₹49 GST-incl., confirmed

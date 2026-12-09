@@ -57,6 +57,11 @@ def test_split_inter_state_igst() -> None:
     assert split_gst(4_757, "29", "27") == GstSplit(0, 0, 4_757)
 
 
+def test_split_for_himachal_seller() -> None:
+    assert split_gst(18_000, "02", "02") == GstSplit(9_000, 9_000, 0)  # within Himachal
+    assert split_gst(18_000, "02", "03") == GstSplit(0, 0, 18_000)  # to Punjab
+
+
 @pytest.mark.parametrize(
     ("subtotal", "expected"), [(49_899, 4_900), (49_900, 0), (150_000, 0), (0, 4_900)]
 )

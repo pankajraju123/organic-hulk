@@ -95,7 +95,7 @@ Conventions for all tables:
   - Example: 5% when a piece's taxable value is ≤ ₹2,500, else 18%. Set `gst_rate_bps = 500`, `gst_slab_threshold_amount = 250000`, `gst_rate_above_slab_bps = 1800`.
   - The slab compares the **taxable value at the base rate** (`unit_price / (1 + base rate)`) with the threshold. Rates are data, not code: verify them with your CA.
 - **Line tax** = `round_half_up(line_total × rate / (10000 + rate))` paise, using the effective (post-slab) rate. The rate, HSN and tax are **snapshotted** on the order item.
-- **Place of supply** = the delivery address state (2-digit GST state code, e.g. `29` Karnataka, `27` Maharashtra). The seller state comes from the `SELLER_STATE_CODE` setting and is snapshotted on the order. **Status: PENDING.** The owner hasn't confirmed the registration state yet (asked 2026-12-09), so **checkout must refuse to place orders until it is set**.
+- **Place of supply** = the delivery address state (2-digit GST state code, e.g. `29` Karnataka, `27` Maharashtra). The seller state comes from the `SELLER_STATE_CODE` setting and is snapshotted on the order. **Seller state: `02` Himachal Pradesh** (owner, 2026-12-09, "for now"; re-confirm against the GSTIN before launch). Delivery within Himachal gets CGST + SGST; delivery to any other state gets IGST. If the setting is missing, checkout must refuse to place orders.
   - **Intra-state** (same state): CGST + SGST, half each. The odd paisa goes to SGST.
   - **Inter-state**: IGST only.
   - The DB enforces this with `CHECK`s, on lines and on the order.
@@ -424,6 +424,8 @@ Sign-up and sign-in are the same flow. No passwords. The response never reveals 
 ---
 
 ## 7. Progress & Decisions Log
+
+- **2026-12-09**: GST seller state set to **`02` Himachal Pradesh** ("for now"). `SELLER_STATE_CODE=02` is in `.env.example`. Re-confirm against the actual GSTIN before launch.
 
 - **2026-12-09**: Auth built. Migration `0003`:
   - `users.phone` (+91 CHECK) and `phone_verified_at`; `email` and `full_name` optional; `password_hash` dropped.
