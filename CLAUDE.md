@@ -14,7 +14,7 @@ Product-selling platform: a Flutter mobile app (iOS + Android, top priority) and
 - If a task changes architecture, DB entities or columns, API endpoints or schemas, the auth or payment flow, or a folder convention, **update `docs/source-of-truth.md` in the same task** and add a dated entry to its `## Progress & Decisions Log`.
 - If a request **conflicts** with the SOT, **stop and ask** before touching the SOT or the code.
 - Money is always integer **minor units** (paise for INR, cents for USD) with an explicit `currency`. The default currency is **INR (confirmed)**. Confirm with the owner before changing it.
-- India only, single seller. Prices are GST-inclusive, and GST is split CGST+SGST or IGST by place of supply (SOT §3 "GST"). Payments are Razorpay + COD.
+- India only, single seller. Prices are GST-inclusive, and GST is split CGST+SGST or IGST by place of supply (SOT §3 "GST"). Payments are Razorpay + COD. Sign-in is **mobile OTP** (no passwords).
 
 ## Non-negotiables
 - Make small, surgical edits. No unrequested rewrites, refactors, renames or dependency bumps.

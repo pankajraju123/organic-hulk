@@ -15,6 +15,7 @@ REAL_DATABASE_URL: str | None = (
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@127.0.0.1:5432/test")
 os.environ.setdefault("REDIS_URL", "redis://127.0.0.1:6379/0")
 os.environ.setdefault("ENVIRONMENT", "test")
+os.environ.setdefault("JWT_SECRET", "test-secret-" + "x" * 40)
 
 from collections.abc import Iterator  # noqa: E402
 

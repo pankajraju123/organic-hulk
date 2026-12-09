@@ -111,11 +111,13 @@ Conventions for all tables:
 - *Later (invoice task):* the GST tax-invoice number series (≤ 16 chars, unique per financial year) and the invoice PDF.
 
 ### users
+**Identity is the verified Indian mobile number** (OTP sign-in, confirmed 2026-12-09). There are no passwords.
 | Field | Type | Rules |
 |---|---|---|
-| email | varchar(320) | unique. Stored **lowercased**: the app normalises it and `CHECK (email = lower(email))` enforces it. |
-| password_hash | text | argon2id, never returned by the API |
-| full_name | varchar(200) | required |
+| phone | varchar(13) | unique, required, E.164 `+91[6-9]XXXXXXXXX` (CHECK). The API accepts common Indian formats and normalises them. |
+| phone_verified_at | timestamptz null | set on first successful OTP |
+| email | varchar(320) null | optional (receipts), unique. Stored **lowercased**: the app normalises it and `CHECK (email = lower(email))` enforces it. |
+| full_name | varchar(200) null | collected after first sign-in (`is_new_user`) |
 | role | `customer`, `admin` | default `customer` |
 | is_active | bool | default true |
 | email_verified_at | timestamptz null | |
@@ -278,6 +280,26 @@ Storage for the `Idempotency-Key` rules in §4.
 | response_status, response_body | int null, jsonb null | the stored response for replays |
 | expires_at | timestamptz | indexed; created + 24h |
 
+### otp_challenges
+One SMS code sent to a phone. **Only an HMAC of the code is stored** (keyed by `JWT_SECRET` and bound to the phone).
+| Field | Type | Rules |
+|---|---|---|
+| phone | varchar(13) | +91 E.164 (CHECK); index `(phone, created_at)` for rate limits |
+| code_hash | varchar(64) | HMAC-SHA256 hex |
+| expires_at | timestamptz | created + `OTP_TTL_SECONDS` (default 5 min) |
+| attempts | int | wrong guesses so far, `>= 0` |
+| consumed_at | timestamptz null | set on success; a code is single-use |
+
+### refresh_tokens
+| Field | Type | Rules |
+|---|---|---|
+| user_id | FK → users (CASCADE) | indexed |
+| family_id | uuid | indexed; one per sign-in, shared by all its rotations |
+| token_hash | varchar(64) | unique, sha256 hex of the opaque token (the token itself is never stored) |
+| expires_at | timestamptz | created + `REFRESH_TOKEN_TTL_DAYS` (default 30) |
+| revoked_at | timestamptz null | set on rotation, logout, or reuse detection |
+| replaced_by_id | FK → refresh_tokens (SET NULL) null | the token that replaced this one |
+
 ---
 
 ## 4. API contract rules
@@ -289,10 +311,32 @@ Storage for the `Idempotency-Key` rules in §4.
 - Resource IDs are UUID strings.
 - Lists use cursor pagination: `?limit=20&cursor=...`, and the response is `{"data": [...], "next_cursor": "..." | null}`. Max `limit` is 100.
 - Single resources are returned as the object itself (no wrapper).
-- Auth: `Authorization: Bearer <access_token>`. Access tokens are short-lived JWTs (15 min). Refresh tokens are opaque, rotated and revocable. Mobile stores them in secure storage; web uses httpOnly cookies via the web server.
+- Auth: `Authorization: Bearer <access_token>`. Access tokens are short-lived JWTs (15 min). Refresh tokens are opaque, rotated and revocable. Mobile stores them in secure storage; web uses httpOnly cookies via the web server. See "Auth (mobile OTP)" below.
 - Every response includes an `X-Request-ID` header. It is echoed if the client sent one that matches `[A-Za-z0-9._-]{1,128}`; otherwise the server generates one.
 - `GET /api/v1/health`: no auth. Returns `200 {"status":"ok","checks":{"postgres":"ok","redis":"ok"}}`, or `503` `service_unavailable` with `details[].field` naming each unreachable dependency. Each check has a timeout of `HEALTH_CHECK_TIMEOUT_SECONDS` (default 2s).
 - Docs are served at `/api/v1/docs` and the live spec at `/api/v1/openapi.json`.
+
+### Auth (mobile OTP, confirmed 2026-12-09)
+Sign-up and sign-in are the same flow. No passwords. The response never reveals whether a phone already has an account.
+1. `POST /api/v1/auth/otp/request {phone}` returns `202 {expires_in_seconds, resend_after_seconds}` and sends a 6-digit code by SMS.
+   - The phone accepts `9876543210`, `+91 98765-43210`, `09876543210` and similar, and is normalised to `+919876543210`. Anything else returns `422`.
+   - Limits per phone: one send per `OTP_RESEND_COOLDOWN_SECONDS` (30 s) and at most `OTP_MAX_SENDS_PER_HOUR` (5). Beyond that: `429` `otp_rate_limited` with a `Retry-After` header and `details[0].meta.retry_after_seconds`.
+   - If the SMS provider fails: `503` `sms_unavailable`.
+2. `POST /api/v1/auth/otp/verify {phone, code}` returns `200 {token_type, access_token, expires_in, refresh_token, refresh_expires_in, user, is_new_user}`.
+   - Only the **latest** unused code counts; a new request supersedes older codes. Codes are single-use and expire after 5 min.
+   - Wrong code: `400` `otp_invalid` with `meta.attempts_remaining`. After `OTP_MAX_ATTEMPTS` (5): `429` `otp_attempts_exceeded`. Expired or never requested: `400` `otp_expired`.
+   - The first success creates the user (`is_new_user: true`, so the app asks for a name). A disabled user gets `403` `account_disabled`.
+3. `POST /api/v1/auth/refresh {refresh_token}` returns `200` with a new token pair, and the old refresh token is revoked (**rotation**).
+   - Presenting an already-revoked token is treated as theft: the **whole family** (that sign-in) is revoked, with `401` `refresh_token_reused`.
+   - Other failures: `401` `invalid_refresh_token` or `refresh_token_expired`.
+4. `POST /api/v1/auth/logout {refresh_token}` returns `204` and revokes that sign-in's family. It is idempotent, and other devices stay signed in.
+5. `GET /api/v1/me` (Bearer) returns `{id, phone, full_name, email}`. Errors: `401` `unauthenticated` or `token_expired` (with `WWW-Authenticate: Bearer`), and `403` `account_disabled`.
+
+- Access JWT: HS256 signed with `JWT_SECRET` (≥ 32 chars), claims `iss=product-selling-api`, `sub`=user id, `typ=access`, `iat`, `exp`. Refresh tokens can never be used as access tokens.
+- **SMS:** sent through the `SmsSender` interface (`app/services/sms.py`).
+  - `SMS_PROVIDER=console` writes the code to the server log with a masked phone. It is only for local and test, and Settings **refuses** it in staging and production, as it refuses a placeholder `JWT_SECRET`.
+  - **MSG91** (DLT-registered OTP template) is to be added once the owner has the account, DLT entity ID and template.
+- *Open:* per-IP rate limiting for OTP requests (Redis) before launch, to prevent SMS-pumping abuse. Per-phone limits are already in place.
 
 ### Catalog (public, no auth)
 - `GET /api/v1/products?limit=20&cursor=…` returns `{"data": [ProductListItem], "next_cursor": str | null}`.
@@ -380,6 +424,14 @@ Storage for the `Idempotency-Key` rules in §4.
 ---
 
 ## 7. Progress & Decisions Log
+
+- **2026-12-09**: Auth built. Migration `0003`:
+  - `users.phone` (+91 CHECK) and `phone_verified_at`; `email` and `full_name` optional; `password_hash` dropped.
+  - New tables `otp_challenges` and `refresh_tokens`.
+- **2026-12-09**: Auth endpoints `/auth/otp/request`, `/auth/otp/verify`, `/auth/refresh`, `/auth/logout` and `GET /me`, with the `get_current_user` Bearer dependency.
+  - The console SMS sender is for dev only; MSG91 comes later.
+  - Tests use a throwaway DB, plus unit tests for phone normalisation, JWT and the settings guards.
+- **2026-12-09**: **Confirmed** sign-in by **mobile OTP** (Meesho-style), replacing email + password. Phone is the identity.
 
 - **2026-12-09**: Catalog read endpoints: `GET /api/v1/products` (cursor-paginated) and `GET /api/v1/products/{slug}`.
   - Added the `get_session` dependency (async sessionmaker in the lifespan) and `app/services/catalog.py`.

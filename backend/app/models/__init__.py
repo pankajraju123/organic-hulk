@@ -1,6 +1,7 @@
 """Import every model so Base.metadata is complete (used by Alembic)."""
 
 from app.db.base import Base
+from app.models.auth import OtpChallenge, RefreshToken
 from app.models.cart import Cart, CartItem
 from app.models.catalog import Product, ProductVariant
 from app.models.idempotency import IdempotencyKey
@@ -18,9 +19,11 @@ __all__ = [
     "Inventory",
     "Order",
     "OrderItem",
+    "OtpChallenge",
     "Payment",
     "Product",
     "ProductVariant",
+    "RefreshToken",
     "User",
     "WebhookEvent",
 ]

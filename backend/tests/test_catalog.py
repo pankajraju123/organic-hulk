@@ -2,18 +2,22 @@
 
 import json
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from alembic import command
 from fastapi.testclient import TestClient
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import NullPool
 
-from app.api.deps import get_session
-from app.main import app
-from tests.db_utils import alembic_config, execute, fetch, plain_dsn, run, throwaway_database
+from tests.db_utils import (
+    alembic_config,
+    api_client,
+    execute,
+    fetch,
+    plain_dsn,
+    run,
+    throwaway_database,
+)
 
 pytestmark = pytest.mark.db
 
@@ -117,18 +121,8 @@ def seed(catalog_db_url: str) -> Seeder:
 
 @pytest.fixture
 def api(catalog_db_url: str) -> Iterator[TestClient]:
-    # NullPool: each TestClient request runs in its own event loop, so never reuse connections.
-    engine = create_async_engine(catalog_db_url, poolclass=NullPool)
-    maker = async_sessionmaker(engine, expire_on_commit=False)
-
-    async def session_override() -> AsyncIterator[AsyncSession]:
-        async with maker() as session:
-            yield session
-
-    app.dependency_overrides[get_session] = session_override
-    yield TestClient(app)
-    app.dependency_overrides.clear()
-    run(engine.dispose())
+    with api_client(catalog_db_url) as client:
+        yield client
 
 
 def _inr(amount: int) -> dict[str, object]:

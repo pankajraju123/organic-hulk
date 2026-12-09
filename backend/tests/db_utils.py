@@ -2,7 +2,7 @@
 
 import asyncio
 import uuid
-from collections.abc import Coroutine, Iterator
+from collections.abc import AsyncIterator, Coroutine, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -10,8 +10,13 @@ from typing import Any
 import asyncpg
 import pytest
 from alembic.config import Config
+from fastapi.testclient import TestClient
 from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
+from app.api.deps import get_session
+from app.main import app
 from tests.conftest import REAL_DATABASE_URL
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -64,3 +69,22 @@ def throwaway_database(prefix: str) -> Iterator[str]:
         yield url
     finally:
         run(execute(admin_dsn, f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+
+
+@contextmanager
+def api_client(sqlalchemy_url: str) -> Iterator[TestClient]:
+    """TestClient whose DB session points at the given (throwaway) database."""
+    # NullPool: each TestClient request runs in its own event loop, so never reuse connections.
+    engine = create_async_engine(sqlalchemy_url, poolclass=NullPool)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def session_override() -> AsyncIterator[AsyncSession]:
+        async with maker() as session:
+            yield session
+
+    app.dependency_overrides[get_session] = session_override
+    try:
+        yield TestClient(app)
+    finally:
+        app.dependency_overrides.clear()
+        run(engine.dispose())

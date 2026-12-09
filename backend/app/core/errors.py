@@ -32,12 +32,14 @@ class AppError(Exception):
         code: str,
         message: str,
         details: list[dict[str, Any]] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.code = code
         self.message = message
         self.details = details or []
+        self.headers = headers or {}
 
 
 def _respond(
@@ -46,6 +48,7 @@ def _respond(
     code: str,
     message: str,
     details: list[dict[str, Any]] | None = None,
+    headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     request_id = get_request_id(request)
     body = {
@@ -56,7 +59,9 @@ def _respond(
             "request_id": request_id,
         }
     }
-    return JSONResponse(status_code=status_code, content=body, headers={HEADER: request_id})
+    return JSONResponse(
+        status_code=status_code, content=body, headers={**(headers or {}), HEADER: request_id}
+    )
 
 
 def _field_path(loc: tuple[Any, ...]) -> str:
@@ -68,7 +73,7 @@ def _field_path(loc: tuple[Any, ...]) -> str:
 
 
 async def _app_error(request: Request, exc: AppError) -> JSONResponse:
-    return _respond(request, exc.status_code, exc.code, exc.message, exc.details)
+    return _respond(request, exc.status_code, exc.code, exc.message, exc.details, exc.headers)
 
 
 async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:

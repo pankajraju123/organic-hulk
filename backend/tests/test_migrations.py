@@ -12,9 +12,10 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import CheckConstraint
+from sqlalchemy.exc import IntegrityError
 
 from app.models import Base
-from tests.db_utils import alembic_config, fetch, plain_dsn, run, throwaway_database
+from tests.db_utils import alembic_config, execute, fetch, plain_dsn, run, throwaway_database
 
 pytestmark = pytest.mark.db
 
@@ -31,12 +32,14 @@ EXPECTED_TABLES = {
     "payments",
     "webhook_events",
     "idempotency_keys",
+    "otp_challenges",
+    "refresh_tokens",
 }
 
 TempDatabase = tuple[Config, str]
 
 # Aliases keep the test bodies below unchanged.
-_run, _fetch = run, fetch
+_run, _fetch, _execute = run, fetch, execute
 
 
 @pytest.fixture
@@ -105,8 +108,8 @@ def test_order_number_and_money_constraints(temp_database: TempDatabase) -> None
         conn = await asyncpg.connect(dsn)
         try:
             user_id = await conn.fetchval(
-                "INSERT INTO users (email, password_hash, full_name) "
-                "VALUES ('a@example.com', 'x', 'A') RETURNING id"
+                "INSERT INTO users (phone, email) "
+                "VALUES ('+919876543210', 'a@example.com') RETURNING id"
             )
             insert_order = (
                 "INSERT INTO orders (user_id, payment_method, subtotal_amount, shipping_amount, "
@@ -152,11 +155,18 @@ def test_order_number_and_money_constraints(temp_database: TempDatabase) -> None
                 )  # fmt: skip
             with pytest.raises(asyncpg.CheckViolationError):
                 await conn.execute(
-                    "INSERT INTO users (email, password_hash, full_name) "
-                    "VALUES ('Upper@Example.com', 'x', 'B')"
+                    "INSERT INTO users (phone, email) VALUES ('+919876543211', 'Upper@Example.com')"
                 )
+            with pytest.raises(asyncpg.CheckViolationError):  # phone must be +91 mobile
+                await conn.execute("INSERT INTO users (phone) VALUES ('+14155552671')")
         finally:
             await conn.close()
 
     _run(scenario())
+
+    # By design, 0003's downgrade refuses to invent names for OTP-only users...
+    with pytest.raises(IntegrityError, match="full_name"):
+        command.downgrade(cfg, "0002")
+    # ...and succeeds once no such users remain.
+    _run(_execute(dsn, "TRUNCATE users CASCADE"))
     command.downgrade(cfg, "base")
