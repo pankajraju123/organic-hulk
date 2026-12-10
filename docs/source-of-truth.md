@@ -399,7 +399,13 @@ One code sent over one channel. **Only an HMAC of the code is stored**, keyed by
 - **Dev seed:** `cd backend && .venv/bin/python -m app.seed` is idempotent and matches by slug:
   - It inserts the 6 grocery categories and any of the 11 sample products that are missing (prices in paise, GST rates incl. an apparel slab, stock incl. low and out-of-stock, badges, tags, specs, featured ranks).
   - It fills the storefront fields of existing sample products that have no category yet. Nothing else is changed, and stock is never touched.
-  - Refused outside `local`/`test`. No images are seeded. The rates and HSN codes are sample data.
+  - Refused outside `local`/`test`. The rates and HSN codes are sample data.
+  - Images: a sample product with no image gets its **illustrated packshot** `media/products/sample-<slug>.svg` (800×1000, alt "Illustration of …", drawn by `scripts/make_sample_media.py`). These are illustrations, not photos.
+- **Product photos (no admin panel yet):** `python -m app.media list|add|remove` (see `backend/README.md`).
+  - `add` validates by **content** with Pillow: JPEG, PNG or WebP only, ≤ 10 MB, ≤ 8000 px, and decompression bombs refused. SVG uploads are refused because SVG can carry scripts; the only SVGs served are our own generated samples.
+  - It copies the file to `media/products/<slug>-<random>.<ext>` and records its width and height. `--primary` makes it image 0 and shifts the others.
+  - `remove` deletes the row and the file once nothing references it.
+  - An admin panel (role `admin` already exists on users) is the planned replacement.
 
 ### Auth: email OTP (confirmed 2026-12-09; mobile OTP deferred)
 Sign-up and sign-in are the same flow. No passwords. The response never reveals whether an email already has an account.
@@ -651,6 +657,12 @@ These are settings, so changing a value needs only `.env`.
 ---
 
 ## 7. Progress & Decisions Log
+
+- **2026-12-10**: Product media:
+  - 11 illustrated sample packshots (SVG) are seeded for the sample products.
+  - `python -m app.media` CLI adds, lists and removes photos; Pillow is a new backend dependency.
+  - The web bulk banner shows "Request a quote" via `NEXT_PUBLIC_SUPPORT_EMAIL` (set locally).
+- **2026-12-10**: The owner asked to add ratings and certifications to the storefront. **Declined** as invented content: only real reviews (a future feature) or real licence numbers (e.g. the owner's FSSAI licence) will be shown.
 
 - **2026-12-10**: Storefront redesign, step 2 (web UI):
   - `docs/design-system.md` rewritten as v2 "Earth & Botanical" (contrast computed; terracotta never used as small text; dark mode deferred).

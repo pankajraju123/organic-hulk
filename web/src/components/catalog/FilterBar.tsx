@@ -19,7 +19,7 @@ export function FilterBar({ categories, filters }: { categories: CategoryOut[]; 
   return (
     <div className="sticky top-16 z-20 -mx-4 border-y border-line bg-canvas/95 px-4 py-3 backdrop-blur-md md:mx-0 md:rounded-2xl md:border md:px-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-        <nav aria-label="Filter by category" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:flex-1 lg:pb-0">
+        <nav aria-label="Filter by category" className="-mx-1 flex min-w-0 gap-2 overflow-x-auto px-1 pb-1 lg:flex-1 lg:pb-0">
           <Link href={catalogHref({ ...filters, category: undefined })} className={tab(!filters.category)} aria-current={!filters.category ? "page" : undefined} scroll={false}>
             All
           </Link>

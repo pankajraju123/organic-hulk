@@ -16,7 +16,8 @@ def test_seed_is_idempotent_and_feeds_the_catalog(capsys: pytest.CaptureFixture[
         command.upgrade(alembic_config(url), "head")
         settings = Settings(database_url=url)
         first = run(seed.main(settings))
-        assert first == seed.SeedResult(len(seed.CATEGORIES), len(seed.CATALOG), 0)
+        n = len(seed.CATALOG)
+        assert first == seed.SeedResult(len(seed.CATEGORIES), n, 0, n)  # + one illustration each
         assert not run(seed.main(settings))  # second run: nothing to do
         assert "already up to date" in capsys.readouterr().out
 
@@ -46,6 +47,12 @@ def test_seed_is_idempotent_and_feeds_the_catalog(capsys: pytest.CaptureFixture[
             featured = api.get("/api/v1/products?sort=featured&limit=1").json()["data"][0]
             assert featured["slug"] == "organic-basmati-rice"
             assert featured["badges"] == ["organic", "best_seller"]
+            assert featured["image"] == {
+                "url": "http://testserver/media/products/sample-organic-basmati-rice.svg",
+                "alt": "Illustration of Organic Basmati Rice",
+                "width": 800,
+                "height": 1000,
+            }
 
 
 @pytest.mark.db

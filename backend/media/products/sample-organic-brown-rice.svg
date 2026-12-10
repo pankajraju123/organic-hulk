@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" width="800" height="1000">
+<defs>
+  <radialGradient id="bg" cx="35%" cy="25%" r="90%">
+    <stop offset="0" stop-color="#FFFFFF"/><stop offset=".55" stop-color="#FAF9F5"/>
+    <stop offset="1" stop-color="#E2D3BC"/>
+  </radialGradient>
+  <linearGradient id="shine" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/>
+    <stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+</defs>
+<rect width="800" height="1000" fill="url(#bg)"/>
+<g fill="none" stroke="#1B4332" stroke-opacity=".14" stroke-width="3" stroke-linecap="round">
+  <path d="M60 960c40-140 90-240 190-330"/><path d="M118 820c-40-8-70-36-80-78 40 6 70 30 80 78Z"/>
+  <path d="M150 750c6-44 30-76 72-90-2 44-28 76-72 90Z"/><path d="M740 60c-50 90-80 190-80 320"/>
+  <path d="M690 180c34-18 70-18 100 0-34 18-66 18-100 0Z"/><path d="M682 250c-34-16-68-14-96 8 34 16 68 14 96-8Z"/>
+</g>
+<ellipse cx="400" cy="880" rx="250" ry="34" fill="#181C18" fill-opacity=".10"/>
+<path d="M250 300 Q240 250 290 230 L510 230 Q560 250 550 300 L600 820 Q600 870 550 870 L250 870 Q200 870 200 820 Z" fill="#C9A97C"/>
+<path d="M290 230 Q400 190 510 230 L500 270 Q400 245 300 270 Z" fill="#181C18" fill-opacity=".15"/>
+<path d="M330 205 Q400 170 470 205" fill="none" stroke="#8A4A12" stroke-width="10" stroke-linecap="round"/>
+<path d="M250 300 L600 820" stroke="#fff" stroke-opacity=".06" stroke-width="80"/>
+<g>
+  <rect x="235.0" y="470" width="330" height="150" rx="18" fill="#FAF9F5" stroke="#E2DDD3" stroke-width="3"/>
+  <text x="400" y="536" text-anchor="middle" font-family="Georgia, serif" font-size="40" font-weight="600" fill="#1B4332">Brown Rice</text>
+  <line x1="340" x2="460" y1="558" y2="558" stroke="#C26D1F" stroke-width="3"/>
+  <text x="400" y="594" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="26" letter-spacing="3" fill="#525B52">WHOLE GRAIN</text>
+</g>
+</svg>

@@ -8,18 +8,22 @@ Idempotent, matched by slug, in one transaction:
 Refused in staging/production.
 
 Prices are GST-inclusive paise. GST rates and HSN codes are plausible sample data, not tax
-advice (SOT §3 "GST": rates are data; verify with a CA). No images are seeded: the storefront
-shows a designed placeholder until real photos are added under backend/media/.
+advice (SOT §3 "GST": rates are data; verify with a CA).
+
+Images: sample products without any image get the illustrated packshot
+media/products/sample-<slug>.svg (drawn by scripts/make_sample_media.py, 800×1000), if the
+file exists. Real photos are added with `python -m app.media add …`.
 """
 
 import asyncio
 from dataclasses import dataclass, field
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.config import Settings, get_settings
-from app.models import Category, Inventory, Product, ProductVariant
+from app.main import MEDIA_DIR
+from app.models import Category, Inventory, Product, ProductImage, ProductVariant
 from app.models.enums import ProductStatus
 
 CATEGORIES: tuple[tuple[str, str, str], ...] = (
@@ -269,9 +273,48 @@ class SeedResult:
     categories_added: int = 0
     products_added: int = 0
     products_enriched: int = 0
+    images_added: int = 0
 
     def __bool__(self) -> bool:
-        return bool(self.categories_added or self.products_added or self.products_enriched)
+        return bool(
+            self.categories_added
+            or self.products_added
+            or self.products_enriched
+            or self.images_added
+        )
+
+
+SAMPLE_IMAGE_SIZE = (800, 1000)
+
+
+async def _seed_sample_images(session: AsyncSession) -> int:
+    """Attach the illustrated packshot to sample products that have no image at all."""
+    added = 0
+    for item in CATALOG:
+        if not (MEDIA_DIR / "products" / f"sample-{item.slug}.svg").is_file():
+            continue
+        product = await session.scalar(select(Product).where(Product.slug == item.slug))
+        if product is None:
+            continue
+        has_images = await session.scalar(
+            select(func.count())
+            .select_from(ProductImage)
+            .where(ProductImage.product_id == product.id)
+        )
+        if has_images:
+            continue
+        session.add(
+            ProductImage(
+                product_id=product.id,
+                url=f"/media/products/sample-{item.slug}.svg",
+                alt=f"Illustration of {item.title}",
+                width=SAMPLE_IMAGE_SIZE[0],
+                height=SAMPLE_IMAGE_SIZE[1],
+                position=0,
+            )
+        )
+        added += 1
+    return added
 
 
 def _merch_fields(item: SeedProduct, category_id: object) -> dict[str, object]:
@@ -338,8 +381,10 @@ async def seed_catalog(session: AsyncSession) -> SeedResult:
             await session.flush()
             session.add(Inventory(variant_id=variant.id, on_hand=v.on_hand))
         added += 1
+    await session.flush()
+    images = await _seed_sample_images(session)
     await session.commit()
-    return SeedResult(cats_added, added, enriched)
+    return SeedResult(cats_added, added, enriched, images)
 
 
 async def main(settings: Settings | None = None) -> SeedResult:
@@ -355,7 +400,8 @@ async def main(settings: Settings | None = None) -> SeedResult:
     if result:
         print(
             f"Seeded {result.categories_added} categories and {result.products_added} products;"
-            f" filled storefront fields on {result.products_enriched} existing products."
+            f" filled storefront fields on {result.products_enriched} existing products;"
+            f" added {result.images_added} sample images."
         )
     else:
         print("Sample catalog already up to date; nothing to seed.")

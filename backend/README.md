@@ -46,11 +46,28 @@ cd backend
 curl -s localhost:8000/api/v1/health    # 200 {"status":"ok",...} or 503 error envelope
 ```
 
-Sample catalog for local development (safe to re-run; only seeds an empty catalog):
+Sample catalog for local development (safe to re-run; matches by slug and never touches stock):
 
 ```bash
 .venv/bin/python -m app.seed
 ```
+
+## Product photos
+
+There is no admin panel yet; photos are managed from the command line. Files go to
+`media/products/` and are served by the API at `/media/…`.
+
+```bash
+.venv/bin/python -m app.media list a2-desi-cow-ghee
+.venv/bin/python -m app.media add  a2-desi-cow-ghee ~/Pictures/ghee.jpg --alt "Jar of A2 ghee" --primary
+.venv/bin/python -m app.media remove a2-desi-cow-ghee 1      # position from `list`
+```
+
+- JPEG, PNG or WebP only (checked by content), ≤ 10 MB, ≤ 8000 px. SVG uploads are refused.
+- Good photos: square or 4:5, about 1600 px, plain light background.
+- `--primary` puts the photo first (it becomes the card image); remove the sample illustration
+  afterwards with `remove <slug> 1`.
+- The sample illustrations (`sample-*.svg`) are drawn by `scripts/make_sample_media.py`.
 
 Interactive docs: http://127.0.0.1:8000/api/v1/docs (not `/docs`, which is 404).
 Spec: http://127.0.0.1:8000/api/v1/openapi.json

@@ -32,7 +32,7 @@ async function Showcase() {
           {product.badges[0] && <ProductBadge badge={product.badges[0]} />}
         </div>
       </Link>
-      <div className="absolute bottom-6 left-4 rounded-2xl border border-line bg-raised px-4 py-3 shadow-e2 sm:bottom-10 sm:left-0 sm:-translate-x-1/4">
+      <div className="absolute top-6 left-4 rounded-2xl border border-line bg-raised px-4 py-3 shadow-e2 sm:top-10 sm:left-0 sm:-translate-x-1/4">
         <p className="eyebrow text-[11px] text-fg-tertiary">Featured</p>
         <p className="tabular mt-0.5 text-lg font-bold">
           From {formatINR(product.min_price.amount)}
