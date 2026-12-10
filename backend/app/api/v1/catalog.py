@@ -36,7 +36,7 @@ def _category(category: Category | None) -> CategoryRef | None:
     return CategoryRef(slug=category.slug, name=category.name) if category else None
 
 
-def _image(image: ProductImage, request: Request) -> ProductImageOut:
+def image_out(image: ProductImage, request: Request) -> ProductImageOut:
     """/media/… paths are served by this API; make them absolute for every client."""
     url = image.url
     if url.startswith("/media/"):
@@ -54,7 +54,7 @@ def _list_item(p: catalog_service.ProductSummary, request: Request) -> ProductLi
         max_price=Money(amount=p.max_price_amount, currency=p.currency),
         in_stock=p.in_stock,
         category=_category(p.category),
-        image=_image(p.image, request) if p.image else None,
+        image=image_out(p.image, request) if p.image else None,
         badges=p.badges,  # type: ignore[arg-type]  # DB CHECK limits the values
         short_note=p.short_note,
         unit_label=p.unit_label,
@@ -201,7 +201,7 @@ async def get_product(
         in_stock=any(v.in_stock for v in variants),
         variants=variants,
         category=_category(category),
-        images=[_image(img, request) for img in images],
+        images=[image_out(img, request) for img in images],
         badges=product.badges,  # type: ignore[arg-type]  # DB CHECK limits the values
         tags=product.tags,
         short_note=product.short_note,

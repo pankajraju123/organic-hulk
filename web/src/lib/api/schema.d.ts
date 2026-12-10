@@ -531,6 +531,8 @@ export interface components {
             available_quantity: number;
             /** @description GST contained in line_total. */
             gst_included: components["schemas"]["Money"];
+            /** @description The product's first image (thumbnail), if any. */
+            image?: components["schemas"]["ProductImageOut"] | null;
             line_total: components["schemas"]["Money"];
             /**
              * Max Quantity

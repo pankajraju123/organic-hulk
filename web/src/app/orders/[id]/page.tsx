@@ -16,10 +16,12 @@ async function Detail({
 
 export default function OrderPage({ params, searchParams }: PageProps<"/orders/[id]">) {
   return (
-    <RequireAuth>
-      <Suspense fallback={<Spinner />}>
-        <Detail params={params} searchParams={searchParams} />
-      </Suspense>
-    </RequireAuth>
+    <div className="container-page py-8 md:py-12">
+      <RequireAuth>
+        <Suspense fallback={<Spinner />}>
+          <Detail params={params} searchParams={searchParams} />
+        </Suspense>
+      </RequireAuth>
+    </div>
   );
 }

@@ -1,10 +1,11 @@
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_session
+from app.api.v1.catalog import image_out
 from app.config import Settings, get_settings
 from app.models import User
 from app.schemas.cart import CartItemOut, CartOut, CartSummary, SetQuantity
@@ -20,7 +21,7 @@ _AUTH_ERRORS: dict[int | str, dict[str, Any]] = {
 }
 
 
-def _to_out(view: cart_service.CartView, settings: Settings) -> CartOut:
+def _to_out(view: cart_service.CartView, settings: Settings, request: Request) -> CartOut:
     def money(amount: int) -> Money:
         return Money(amount=amount, currency=view.currency)
 
@@ -42,6 +43,7 @@ def _to_out(view: cart_service.CartView, settings: Settings) -> CartOut:
             available_quantity=ln.available_quantity,
             max_quantity=ln.max_quantity,
             status=ln.status,
+            image=image_out(ln.image, request) if ln.image else None,
         )
         for ln in view.lines
     ]
@@ -68,8 +70,9 @@ async def get_cart(
     user: Annotated[User, Depends(get_current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
+    request: Request,
 ) -> CartOut:
-    return _to_out(await cart_service.get_cart(session, settings, user.id), settings)
+    return _to_out(await cart_service.get_cart(session, settings, user.id), settings, request)
 
 
 @router.put(
@@ -92,9 +95,10 @@ async def set_item(
     user: Annotated[User, Depends(get_current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
+    request: Request,
 ) -> CartOut:
     await cart_service.set_item_quantity(session, settings, user.id, variant_id, body.quantity)
-    return _to_out(await cart_service.get_cart(session, settings, user.id), settings)
+    return _to_out(await cart_service.get_cart(session, settings, user.id), settings, request)
 
 
 @router.delete(
@@ -111,6 +115,7 @@ async def remove_item(
     user: Annotated[User, Depends(get_current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
+    request: Request,
 ) -> CartOut:
     await cart_service.remove_item(session, user.id, variant_id)
-    return _to_out(await cart_service.get_cart(session, settings, user.id), settings)
+    return _to_out(await cart_service.get_cart(session, settings, user.id), settings, request)

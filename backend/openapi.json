@@ -423,6 +423,17 @@
             "$ref": "#/components/schemas/Money",
             "description": "GST contained in line_total."
           },
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductImageOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The product's first image (thumbnail), if any."
+          },
           "line_total": {
             "$ref": "#/components/schemas/Money"
           },

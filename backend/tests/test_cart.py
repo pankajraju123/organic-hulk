@@ -139,6 +139,7 @@ def test_add_item_below_free_delivery(api: TestClient, dsn: str, seed: Seeder) -
             "available_quantity": 7,  # 8 on hand - 1 reserved
             "max_quantity": 7,  # min(10, available)
             "status": "ok",
+            "image": None,
         }
     ]
     assert body["delivery"] == "charged"
@@ -152,6 +153,27 @@ def test_add_item_below_free_delivery(api: TestClient, dsn: str, seed: Seeder) -
         "amount_to_free_delivery": _inr(10_100),
     }
     assert api.get("/api/v1/cart", headers=auth).json() == body  # GET matches PUT response
+
+
+def test_cart_line_has_the_first_product_image(api: TestClient, dsn: str, seed: Seeder) -> None:
+    p = seed.product("honey")
+    variant = seed.variant(p, "HONEY-1", 44_900)
+    run(
+        execute(
+            dsn,
+            "INSERT INTO product_images (product_id, url, alt, width, height, position) VALUES"
+            " ($1, '/media/products/honey-2.jpg', 'Label', 600, 600, 1),"
+            " ($1, '/media/products/honey-1.jpg', 'Jar of honey', 800, 1000, 0)",
+            p,
+        )
+    )
+    item = _put(api, _user(dsn), variant, 1).json()["items"][0]
+    assert item["image"] == {
+        "url": "http://testserver/media/products/honey-1.jpg",
+        "alt": "Jar of honey",
+        "width": 800,
+        "height": 1000,
+    }
 
 
 def test_free_delivery_at_threshold(api: TestClient, dsn: str, seed: Seeder) -> None:

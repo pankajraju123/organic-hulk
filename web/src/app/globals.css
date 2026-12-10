@@ -1,95 +1,69 @@
 @import "tailwindcss";
 
-/* Design tokens: docs/design-system.md (light + dark). Tailwind maps to these variables. */
+/* Design tokens v2 "Earth & Botanical": docs/design-system.md. Light theme only (v2).
+   Tailwind maps to these variables via @theme inline below; components never use raw hex. */
 :root {
-  --bg-canvas: #ffffff;
-  --bg-surface: #ffffff;
-  --bg-muted: #f1f3f5;
-  --bg-subtle: #f8f9fa;
-  --text-primary: #14181c;
-  --text-secondary: #4d555e;
-  --text-tertiary: #6b737c;
-  --text-link: #156338;
-  --border-subtle: #e4e7eb;
-  --border-strong: #858c94;
-  --focus: #175cd3;
-  --primary: #1a7a43;
-  --primary-hover: #156338;
-  --on-primary: #ffffff;
-  --accent: #f59e0b;
-  --on-accent: #14181c;
-  --price: #14181c;
-  --price-strike: #6b737c;
+  --bg-canvas: #faf9f5;
+  --bg-surface: #f2efe9;
+  --bg-raised: #ffffff;
+  --bg-muted: #ece8e0;
+  --bg-inverse: #1b4332;
+  --bg-footer: #14281d;
+  --text-primary: #181c18;
+  --text-secondary: #525b52;
+  --text-tertiary: #646b63;
+  --text-link: #1b4332;
+  --text-on-inverse: #faf9f5;
+  --text-on-inverse-muted: #cfe0d3;
+  --text-on-footer-muted: #b8c4b9;
+  --border-subtle: #e2ddd3;
+  --border-strong: #8c877b;
+  --focus: #b5611a;
+  --focus-on-inverse: #e8a15c;
+  --primary: #1b4332;
+  --primary-hover: #143326;
+  --on-primary: #faf9f5;
+  --accent: #c26d1f;
+  --on-accent: #181c18;
+  --accent-ink: #8a4a12;
+  --accent-tint: #f6e7d8;
+  --accent-on-inverse: #e8a15c;
+  --price: #181c18;
 
-  --ok-fg: #156338;
-  --ok-bg: #ecf8f0;
-  --ok-border: #a6ddba;
-  --warning-fg: #92400e;
-  --warning-bg: #fff7e6;
-  --warning-border: #ffd98a;
-  --error-fg: #b42318;
-  --error-bg: #fef3f2;
-  --error-border: #fecdca;
-  --info-fg: #175cd3;
-  --info-bg: #eff8ff;
-  --info-border: #b2ddff;
-  --neutral-fg: #4d555e;
-  --neutral-bg: #f1f3f5;
-  --neutral-border: #e4e7eb;
+  --ok-fg: #1b4332;
+  --ok-bg: #e3eee6;
+  --ok-border: #b7d3c0;
+  --warning-fg: #8a4a12;
+  --warning-bg: #f8ebdd;
+  --warning-border: #e9c9a6;
+  --error-fg: #a3271b;
+  --error-bg: #f9e6e2;
+  --error-border: #ebbdb5;
+  --info-fg: #1f4e6b;
+  --info-bg: #e4eef3;
+  --info-border: #b9d2df;
+  --neutral-fg: #525b52;
+  --neutral-bg: #ece8e0;
+  --neutral-border: #d9d3c7;
 
   color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg-canvas: #14181c;
-    --bg-surface: #23292f;
-    --bg-muted: #363d45;
-    --bg-subtle: #23292f;
-    --text-primary: #f1f3f5;
-    --text-secondary: #ced4da;
-    --text-tertiary: #858c94;
-    --text-link: #6fc593;
-    --border-subtle: #363d45;
-    --border-strong: #6b737c;
-    --focus: #84caff;
-    --primary: #6fc593;
-    --primary-hover: #a6ddba;
-    --on-primary: #0e3d24;
-    --accent: #fbb02d;
-    --price: #f1f3f5;
-    --price-strike: #858c94;
-
-    /* status: fg = 300 step, bg = 900 at 40% over surface, border = 700 step */
-    --ok-fg: #6fc593;
-    --ok-bg: rgb(14 61 36 / 0.4);
-    --ok-border: #156338;
-    --warning-fg: #ffc65c;
-    --warning-bg: rgb(120 53 15 / 0.4);
-    --warning-border: #b45309;
-    --error-fg: #fda29b;
-    --error-bg: rgb(122 39 26 / 0.4);
-    --error-border: #b42318;
-    --info-fg: #84caff;
-    --info-bg: rgb(25 65 133 / 0.4);
-    --info-border: #175cd3;
-    --neutral-fg: #ced4da;
-    --neutral-bg: rgb(20 24 28 / 0.4);
-    --neutral-border: #4d555e;
-
-    color-scheme: dark;
-  }
 }
 
 @theme inline {
   --color-canvas: var(--bg-canvas);
   --color-surface: var(--bg-surface);
+  --color-raised: var(--bg-raised);
   --color-muted: var(--bg-muted);
-  --color-subtle: var(--bg-subtle);
+  --color-subtle: var(--bg-surface);
+  --color-inverse: var(--bg-inverse);
+  --color-footer: var(--bg-footer);
   --color-fg: var(--text-primary);
   --color-fg-secondary: var(--text-secondary);
   --color-fg-tertiary: var(--text-tertiary);
   --color-link: var(--text-link);
+  --color-on-inverse: var(--text-on-inverse);
+  --color-on-inverse-muted: var(--text-on-inverse-muted);
+  --color-on-footer-muted: var(--text-on-footer-muted);
   --color-line: var(--border-subtle);
   --color-line-strong: var(--border-strong);
   --color-focus: var(--focus);
@@ -98,8 +72,10 @@
   --color-on-primary: var(--on-primary);
   --color-accent: var(--accent);
   --color-on-accent: var(--on-accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-tint: var(--accent-tint);
+  --color-accent-on-inverse: var(--accent-on-inverse);
   --color-price: var(--price);
-  --color-price-strike: var(--price-strike);
   --color-ok: var(--ok-fg);
   --color-ok-bg: var(--ok-bg);
   --color-ok-line: var(--ok-border);
@@ -116,16 +92,15 @@
   --color-neutral-bg: var(--neutral-bg);
   --color-neutral-line: var(--neutral-border);
 
-  --font-sans: var(--font-noto-sans), "Noto Sans Devanagari", system-ui, sans-serif;
+  --font-sans: var(--font-inter), var(--font-devanagari), system-ui, sans-serif;
+  --font-display: var(--font-fraunces), Georgia, serif;
 
-  /* radius / elevation / motion tokens */
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
-  --shadow-e1: 0 1px 2px rgba(20, 24, 28, 0.08);
-  --shadow-e2: 0 4px 12px rgba(20, 24, 28, 0.12);
-  --shadow-e3: 0 12px 32px rgba(20, 24, 28, 0.16);
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-3xl: 24px;
+  --shadow-e1: 0 1px 2px rgba(24, 28, 24, 0.05), 0 1px 1px rgba(24, 28, 24, 0.04);
+  --shadow-e2: 0 8px 24px -6px rgba(24, 28, 24, 0.12), 0 2px 6px rgba(24, 28, 24, 0.06);
+  --shadow-e3: 0 24px 48px -12px rgba(24, 28, 24, 0.25);
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 }
 
@@ -138,13 +113,16 @@ body {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+.on-inverse :focus-visible {
+  outline-color: var(--focus-on-inverse);
+}
 
 .tabular {
   font-variant-numeric: tabular-nums;
 }
 
 @utility btn {
-  @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-md px-5 font-semibold transition-colors duration-[120ms] ease-(--ease-standard) disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 text-[15px] font-semibold transition-[background-color,color,border-color,box-shadow] duration-150 ease-(--ease-standard) disabled:cursor-not-allowed disabled:opacity-50;
 }
 
 @utility btn-primary {
@@ -152,36 +130,51 @@ body {
 }
 
 @utility btn-secondary {
-  @apply btn border border-line-strong bg-surface text-fg hover:bg-muted;
+  @apply btn border border-line-strong bg-raised text-fg hover:border-fg hover:bg-canvas;
 }
 
 @utility btn-text {
-  @apply btn px-2 text-link hover:underline;
+  @apply btn px-2 text-link underline-offset-4 hover:underline;
 }
 
 @utility card {
-  @apply rounded-lg border border-line bg-surface;
+  @apply rounded-2xl border border-line bg-surface;
 }
 
 @utility input {
-  @apply min-h-12 w-full rounded-md border border-line-strong bg-surface px-3 text-base text-fg placeholder:text-fg-tertiary;
+  @apply min-h-11 w-full rounded-xl border border-line-strong bg-raised px-3.5 text-base text-fg transition-colors duration-150 placeholder:text-fg-tertiary hover:border-fg-secondary;
 }
 
 @utility label {
-  @apply mb-1 block text-sm font-medium text-fg-secondary;
+  @apply mb-1.5 block text-sm font-medium text-fg-secondary;
+}
+
+@utility eyebrow {
+  @apply text-xs font-semibold tracking-[0.08em] uppercase;
+}
+
+@utility display {
+  @apply font-display font-semibold tracking-[-0.02em];
 }
 
 @utility h1 {
-  @apply text-2xl leading-8 font-bold;
+  @apply display text-[2rem] leading-[1.2];
 }
 
 @utility h2 {
-  @apply text-xl leading-7 font-semibold;
+  @apply display text-[1.75rem] leading-[1.2];
+}
+
+@utility container-page {
+  @apply mx-auto w-full max-w-[1280px] px-4 md:px-6 lg:px-8;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     transition: none !important;
     animation: none !important;
+    scroll-behavior: auto !important;
   }
 }

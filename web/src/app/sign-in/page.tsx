@@ -7,8 +7,10 @@ export const metadata: Metadata = { title: "Sign in" };
 
 export default function SignInPage() {
   return (
-    <Suspense fallback={<Spinner />}>
-      <SignInForm />
-    </Suspense>
+    <div className="container-page py-8 md:py-12">
+      <Suspense fallback={<Spinner />}>
+        <SignInForm />
+      </Suspense>
+    </div>
   );
 }

@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings
 from app.core.errors import AppError
 from app.db.ids import uuid7
-from app.models import Cart, CartItem, Inventory, Product, ProductVariant
+from app.models import Cart, CartItem, Inventory, Product, ProductImage, ProductVariant
 from app.models.enums import CartStatus
 from app.services.catalog import AVAILABLE_QUANTITY, VISIBLE_PRODUCT
 from app.services.gst import (
@@ -51,6 +51,7 @@ class CartLine:
     available_quantity: int
     max_quantity: int
     status: LineStatus
+    image: ProductImage | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +116,21 @@ async def get_cart(session: AsyncSession, settings: Settings, user_id: uuid.UUID
             )
         ).all()
 
+    product_ids = {product.id for _, _, product, _, _ in rows}
+    images = {
+        img.product_id: img
+        for img in (
+            await session.scalars(
+                select(ProductImage)
+                .where(ProductImage.product_id.in_(product_ids))
+                .order_by(ProductImage.product_id, ProductImage.position)
+                .distinct(ProductImage.product_id)
+            )
+            if product_ids
+            else []
+        )
+    }
+
     lines: list[CartLine] = []
     for item, variant, product, available, sellable in rows:
         rate = effective_gst_rate_bps(
@@ -143,6 +159,7 @@ async def get_cart(session: AsyncSession, settings: Settings, user_id: uuid.UUID
                 available_quantity=available,
                 max_quantity=min(settings.max_quantity_per_item, available) if sellable else 0,
                 status=_line_status(bool(sellable), item.quantity, available),
+                image=images.get(product.id),
             )
         )
 

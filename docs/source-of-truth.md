@@ -11,7 +11,7 @@ This is the authoritative reference for the product-selling platform. If code an
 | Host OS | Ubuntu 24.04 LTS | Docker Engine + Compose plugin |
 | Backend API | **FastAPI** (Python 3.12) | Pydantic v2 (strict), async SQLAlchemy 2.x, Alembic |
 | Background jobs | In-process sweeper now; arq (Redis-backed) later | The unpaid-order expiry sweep runs inside the API process (`app/workers/expiry.py`, `SKIP LOCKED`, safe with several replicas). Webhooks are processed inline (fast, DB-only). arq comes in when a job needs a queue (e.g. emails). |
-| Design system | Shared tokens in [`docs/design-system.md`](design-system.md) | Colour, status states, type, spacing, radius and elevation for Next.js and Flutter. WCAG AA contrast is verified. Token changes are SOT changes. |
+| Design system | Shared tokens in [`docs/design-system.md`](design-system.md) (**v2 "Earth & Botanical"**, 2026-12-10) | Alabaster canvas, stone surfaces, evergreen primary, terracotta accent (tags, low stock, bulk only); Fraunces + Inter (+ Noto Sans Devanagari); light theme only for now. Colour, status states, type, spacing, radius and elevation for Next.js and Flutter. WCAG AA contrast is verified. Token changes are SOT changes. |
 | Payments | **Razorpay** + **Cash on Delivery** | India only. Razorpay covers UPI, cards, netbanking and wallets, with amounts in paise. Uses Razorpay Orders API, Checkout (`razorpay_flutter` and web `checkout.js`) and webhooks. **Local development and tests use a built-in simulated provider** (no Razorpay account, keys or KYC) behind the same payment-provider interface; see §3 "payments". |
 | Database | **PostgreSQL 16** | Single source of truth for all state |
 | Cache / queues | **Redis 7** | Rate limits, job queue, short-lived caches. Never the only copy of business data. |
@@ -446,6 +446,7 @@ All routes need `Authorization: Bearer`; without it they return `401` `unauthent
 - **CartOut:**
   - `items[]`: `variant_id`, `product_id`, `product_slug`, `product_title`, `variant_name`, `sku`, `options` and `quantity`.
   - Each item also has live `unit_price`, `added_unit_price`, `price_changed`, `line_total`, `gst_included`, `available_quantity`, `max_quantity` = min(limit, available), and `status`.
+  - `image`: the product's first image `{url, alt, width, height}` (absolute URL) or null, for thumbnails (added 2026-12-10).
   - Top level: `item_count`, `max_quantity_per_item`, `can_checkout` and `delivery` (`free` | `charged` | `none`).
   - `summary`: `subtotal`, `delivery_charge`, `total`, `gst_included`, `free_delivery_threshold` and `amount_to_free_delivery`.
 - **Line `status`:**
@@ -539,8 +540,8 @@ These are settings, so changing a value needs only `.env`.
   - `POST /api/auth/otp/request` and `/api/auth/otp/verify` (sets the cookies and returns `{user, is_new_user}`, never tokens), and `POST /api/auth/logout` (revokes at the API, clears the cookies).
   - `/api/v1/*` is a proxy to the API that attaches the Bearer token and refreshes once on expiry. It never exposes `auth/*` or `webhooks/*` (`404`). It forwards `Content-Type`, `Idempotency-Key` and `Accept`, and returns `Content-Type`, `Idempotent-Replayed`, `X-Request-ID` and `Retry-After`.
 - **Pages:**
-  - `/`: catalog, server-rendered, cursor "More products".
-  - `/products/[slug]`: variant picker, GST %, stock state, Add to cart. Cart PUT sets `current + chosen`.
+  - `/?category=&sort=&q=#catalog`: homepage and catalog (server-rendered first page, client "Load more" by cursor). Invalid params fall back to defaults; the default sort is `featured`.
+  - `/products/[slug]`: see "Storefront layout" below. Cart PUT sets `current + chosen`.
   - `/sign-in?next=`: email, then code.
   - `/cart`: stepper, remove, stock and price-change badges, free-delivery progress to ₹499.
   - `/checkout`: choose or add an address, COD or online, one Idempotency-Key per distinct body. Errors are mapped: `price_changed` reloads the cart, `cod_limit_exceeded`, `cart_not_ready`.
@@ -548,7 +549,14 @@ These are settings, so changing a value needs only `.env`.
   - `/orders`, `/orders/[id]`: status, payment state, GST split, Pay now, Cancel.
   - Signed-out users are sent to `/sign-in?next=…`.
 - **Online payment (simulated):** "Pay" opens a popup synchronously in the click (so Chrome allows it), places the order, starts the payment, and points the popup at `checkout_url`. The order page polls `GET /orders/{id}` every 3 s while `pending_payment` and closes the popup once the webhook has settled the order. If the popup is blocked, the order page offers "Pay now".
-- **Styling:** `docs/design-system.md` tokens as CSS variables (light and dark via `prefers-color-scheme`), mapped into Tailwind (`@theme inline`). Noto Sans via `next/font`, tabular prices, `en-IN` money with no `.00`, 48 px touch targets. Product images are placeholder initials (the catalog has no images yet).
+- **Styling:** design-system v2 tokens as CSS variables in `globals.css`, light only, mapped into Tailwind (`@theme inline`).
+  - Fonts: Fraunces (display) + Inter (UI) + Noto Sans Devanagari via `next/font`. Lucide icons. Tabular prices, `en-IN` money with no `.00`, 44 px touch targets, a visible ember focus ring, 150–250 ms motion with `prefers-reduced-motion` honoured.
+  - `next/image` in fixed-aspect frames: API `/media` images load unoptimized (no local-IP optimizer access); `https` hosts listed in `NEXT_IMAGE_HOSTS` are optimized. Products without photos show a stone tile with the category icon.
+- **Storefront layout (redesign step 2):**
+  - Header: an evergreen utility strip (delivery, COD, GST), a sticky glass header with the brand mark, the first 5 categories plus "Bulk orders", instant search (combobox: debounced `q` preview of 5 products, ↑/↓/Enter/Esc), and a Cart button with a live count that opens a **slide-over cart drawer** (thumbnails, pack size, inline steppers, remove, free-delivery progress, checkout). A mobile menu drawer carries search, categories and account links.
+  - Home: editorial hero (featured product showcase and three factual trust points), category strip with counts, the catalog with a sticky filter bar (category tabs, sort `featured`/`newest`/`price_asc`/`price_desc`, removable chips), a 1/2/4-column grid with "Load more", a values strip, a `#bulk` banner (mailto quote button only if `NEXT_PUBLIC_SUPPORT_EMAIL` is set), and an evergreen footer.
+  - Product cards: image zoom, first badge, quick view (native `<dialog>`), category plus pack-size pill, a one-line note, price with unit, low-stock pill, and Add to cart that turns into an inline `− n +` stepper.
+  - Product page: sticky gallery with thumbnails, pack-size pills that update the price, stock state, quantity and Add to cart (opens the drawer), highlights, description, a specs table (incl. pack size, GST, HSN and SKU), and related products.
 
 ### Catalog (public, no auth)
 - `GET /api/v1/products?limit=20&cursor=…&sort=…&category=…&q=…` returns `{"data": [ProductListItem], "next_cursor": str | null}`.
@@ -643,6 +651,11 @@ These are settings, so changing a value needs only `.env`.
 ---
 
 ## 7. Progress & Decisions Log
+
+- **2026-12-10**: Storefront redesign, step 2 (web UI):
+  - `docs/design-system.md` rewritten as v2 "Earth & Botanical" (contrast computed; terracotta never used as small text; dark mode deferred).
+  - Web rebuilt on it: utility strip, glass header with category nav and instant search, slide-over cart drawer, mobile menu drawer, editorial homepage (hero, category strip, filterable catalog, values, bulk banner, footer), agri-style product cards with an inline stepper and quick view, and a product page with sticky gallery, pack-size pills, specs table and related products. Cart, checkout, orders, addresses and sign-in were restyled through the shared tokens.
+  - API (additive): cart items gain `image`. New dependency `lucide-react`.
 
 - **2026-12-10**: Storefront redesign, step 1 (catalog backend). Migration `0008`:
   - Tables `categories` and `product_images`.

@@ -6,8 +6,10 @@ export const metadata: Metadata = { title: "Checkout" };
 
 export default function CheckoutPage() {
   return (
-    <RequireAuth>
-      <CheckoutView />
-    </RequireAuth>
+    <div className="container-page py-8 md:py-12">
+      <RequireAuth>
+        <CheckoutView />
+      </RequireAuth>
+    </div>
   );
 }

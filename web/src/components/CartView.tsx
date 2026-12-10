@@ -1,69 +1,30 @@
 "use client";
+import { ArrowRight, ShoppingBag } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { api, ApiError } from "@/lib/client/api";
+import { useEffect } from "react";
+import { api } from "@/lib/client/api";
 import { useStore } from "@/lib/client/store";
-import { formatINR } from "@/lib/money";
-import type { CartItemOut, CartOut } from "@/lib/types";
+import type { CartOut } from "@/lib/types";
+import { CartLine } from "./CartLine";
 import { CartSummary } from "./CartSummary";
-import { Alert, Badge, Price, ProductTile, QuantityStepper, Spinner } from "./ui";
-
-function LineStatus({ item }: { item: CartItemOut }) {
-  switch (item.status) {
-    case "insufficient_stock":
-      return <Badge tone="warning">Only {item.available_quantity} left</Badge>;
-    case "out_of_stock":
-      return <Badge tone="error">Out of stock</Badge>;
-    case "unavailable":
-      return <Badge tone="neutral">No longer available</Badge>;
-    default:
-      return <Badge tone="ok">In stock</Badge>;
-  }
-}
-
-function PriceChange({ item }: { item: CartItemOut }) {
-  if (!item.price_changed) return null;
-  const diff = item.unit_price.amount - item.added_unit_price.amount;
-  return diff < 0 ? (
-    <Badge tone="ok">Price dropped by {formatINR(-diff)}</Badge>
-  ) : (
-    <Badge tone="warning">Price increased by {formatINR(diff)}</Badge>
-  );
-}
+import { Alert, Spinner } from "./ui";
 
 export function CartView() {
-  const { cart, setCart } = useStore();
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { cart, setCart, cartError } = useStore();
 
   // Always show live prices and stock when the page opens.
   useEffect(() => {
     api<CartOut>("/cart").then(setCart, () => undefined);
   }, [setCart]);
 
-  async function change(variantId: string, quantity: number | null) {
-    setBusyId(variantId);
-    setError(null);
-    try {
-      const updated =
-        quantity === null
-          ? await api<CartOut>(`/cart/items/${variantId}`, { method: "DELETE" })
-          : await api<CartOut>(`/cart/items/${variantId}`, { method: "PUT", body: { quantity } });
-      setCart(updated);
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Could not update the cart.");
-      setCart(await api<CartOut>("/cart").catch(() => cart));
-    } finally {
-      setBusyId(null);
-    }
-  }
-
   if (!cart) return <Spinner />;
   if (cart.items.length === 0) {
     return (
-      <div className="py-12 text-center">
-        <h1 className="text-3xl leading-10 font-bold">Your cart is empty</h1>
-        <Link href="/" className="btn-primary mt-6">
+      <div className="flex flex-col items-center py-16 text-center">
+        <ShoppingBag aria-hidden className="size-12 text-fg-tertiary" strokeWidth={1.25} />
+        <h1 className="h1 mt-4">Your cart is empty</h1>
+        <p className="mt-2 text-fg-secondary">Grains, oils, honey and more are waiting.</p>
+        <Link href="/#catalog" className="btn-primary mt-8">
           Browse products
         </Link>
       </div>
@@ -72,84 +33,36 @@ export function CartView() {
 
   return (
     <>
-      <h1 className="h1 mb-4">Cart</h1>
-      {error && (
-        <div className="mb-4">
-          <Alert tone="error">{error}</Alert>
-        </div>
-      )}
-      <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
-        <ul className="space-y-3">
-          {cart.items.map((item) => {
-            const busy = busyId === item.variant_id;
-            const sellable = item.status !== "unavailable" && item.max_quantity > 0;
-            return (
-              <li key={item.variant_id} className="card flex gap-4 p-3">
-                <div className="w-20 shrink-0">
-                  <ProductTile title={item.product_title} />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <Link href={`/products/${item.product_slug}`} className="font-semibold hover:underline">
-                    {item.product_title}
-                  </Link>
-                  <p className="text-sm text-fg-secondary">{item.variant_name}</p>
-                  <div className="mt-1 flex flex-wrap gap-2">
-                    <LineStatus item={item} />
-                    <PriceChange item={item} />
-                  </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-3">
-                    {sellable && (
-                      <QuantityStepper
-                        label={`Quantity of ${item.product_title}`}
-                        value={item.quantity}
-                        max={Math.max(item.max_quantity, item.quantity)}
-                        disabled={busy}
-                        onChange={(q) => change(item.variant_id, q)}
-                      />
-                    )}
-                    {item.status === "insufficient_stock" && item.max_quantity > 0 && (
-                      <button
-                        type="button"
-                        className="btn-text text-sm"
-                        disabled={busy}
-                        onClick={() => change(item.variant_id, item.max_quantity)}
-                      >
-                        Reduce to {item.max_quantity}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="btn-text text-sm text-error"
-                      disabled={busy}
-                      onClick={() => change(item.variant_id, null)}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </div>
-                <div className="text-right">
-                  <Price money={item.line_total} />
-                  <p className="tabular text-xs text-fg-tertiary">{formatINR(item.unit_price.amount)} each</p>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-        <div className="space-y-3">
-          <CartSummary cart={cart} />
-          {!cart.can_checkout && (
-            <Alert tone="warning">Fix or remove the highlighted items to check out.</Alert>
+      <h1 className="h1 mb-8">Your cart</h1>
+      <div className="grid gap-8 lg:grid-cols-[1fr_380px]">
+        <div className="card px-5">
+          {cartError && (
+            <div className="pt-4">
+              <Alert tone="error">{cartError}</Alert>
+            </div>
           )}
+          <ul className="divide-y divide-line">
+            {cart.items.map((item) => (
+              <CartLine key={item.variant_id} item={item} />
+            ))}
+          </ul>
+        </div>
+        <aside className="card h-fit space-y-4 p-5 lg:sticky lg:top-24">
+          <h2 className="display text-xl">Order summary</h2>
+          <CartSummary cart={cart} />
           {cart.can_checkout ? (
             <Link href="/checkout" className="btn-primary w-full">
-              Checkout
+              Checkout <ArrowRight aria-hidden className="size-4" />
             </Link>
           ) : (
-            <button type="button" className="btn-primary w-full" disabled>
-              Checkout
-            </button>
+            <>
+              <Alert tone="warning">Fix or remove the highlighted items to check out.</Alert>
+              <button type="button" className="btn-primary w-full" disabled>
+                Checkout
+              </button>
+            </>
           )}
-        </div>
+        </aside>
       </div>
     </>
   );

@@ -6,7 +6,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from app.schemas.base import StrictModel
-from app.schemas.catalog import Money
+from app.schemas.catalog import Money, ProductImageOut
 
 
 class SetQuantity(StrictModel):
@@ -31,6 +31,9 @@ class CartItemOut(StrictModel):
     max_quantity: int = Field(description="Highest quantity that can be set right now.")
     status: Literal["ok", "insufficient_stock", "out_of_stock", "unavailable"] = Field(
         description="Only `ok` lines count towards totals and checkout."
+    )
+    image: ProductImageOut | None = Field(
+        default=None, description="The product's first image (thumbnail), if any."
     )
 
 

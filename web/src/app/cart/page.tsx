@@ -6,8 +6,10 @@ export const metadata: Metadata = { title: "Cart" };
 
 export default function CartPage() {
   return (
-    <RequireAuth>
-      <CartView />
-    </RequireAuth>
+    <div className="container-page py-8 md:py-12">
+      <RequireAuth>
+        <CartView />
+      </RequireAuth>
+    </div>
   );
 }

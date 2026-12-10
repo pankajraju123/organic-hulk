@@ -6,8 +6,10 @@ export const metadata: Metadata = { title: "Addresses" };
 
 export default function AddressesPage() {
   return (
-    <RequireAuth>
-      <AddressBook />
-    </RequireAuth>
+    <div className="container-page py-8 md:py-12">
+      <RequireAuth>
+        <AddressBook />
+      </RequireAuth>
+    </div>
   );
 }
