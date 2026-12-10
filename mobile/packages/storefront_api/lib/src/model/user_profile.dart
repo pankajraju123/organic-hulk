@@ -27,6 +27,8 @@ class UserProfile {
     required  this.id,
 
     required  this.phone,
+
+    required  this.role,
   });
 
   @JsonKey(
@@ -77,6 +79,19 @@ class UserProfile {
 
 
 
+      /// `admin` can use /api/v1/admin/_*.
+  @JsonKey(
+    
+    name: r'role',
+    required: true,
+    includeIfNull: false,
+  )
+
+
+  final UserProfileRoleEnum role;
+
+
+
 
 
     @override
@@ -84,14 +99,16 @@ class UserProfile {
       other.email == email &&
       other.fullName == fullName &&
       other.id == id &&
-      other.phone == phone;
+      other.phone == phone &&
+      other.role == role;
 
     @override
     int get hashCode =>
         (email == null ? 0 : email.hashCode) +
         (fullName == null ? 0 : fullName.hashCode) +
         id.hashCode +
-        (phone == null ? 0 : phone.hashCode);
+        (phone == null ? 0 : phone.hashCode) +
+        role.hashCode;
 
   factory UserProfile.fromJson(Map<String, dynamic> json) => _$UserProfileFromJson(json);
 
@@ -103,4 +120,20 @@ class UserProfile {
   }
 
 }
+
+/// `admin` can use /api/v1/admin/_*.
+enum UserProfileRoleEnum {
+@JsonValue(r'customer')
+customer(r'customer'),
+@JsonValue(r'admin')
+admin(r'admin');
+
+const UserProfileRoleEnum(this.value);
+
+final String value;
+
+@override
+String toString() => value;
+}
+
 

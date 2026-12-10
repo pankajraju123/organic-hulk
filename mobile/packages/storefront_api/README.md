@@ -73,6 +73,16 @@ Class | Method | HTTP request | Description
 [*AddressesApi*](doc/AddressesApi.md) | [**listStatesApiV1AddressesStatesGet**](doc/AddressesApi.md#liststatesapiv1addressesstatesget) | **GET** /api/v1/addresses/states | States/UTs accepted for delivery, with GST state codes (public)
 [*AddressesApi*](doc/AddressesApi.md) | [**setDefaultApiV1AddressesAddressIdDefaultPost**](doc/AddressesApi.md#setdefaultapiv1addressesaddressiddefaultpost) | **POST** /api/v1/addresses/{address_id}/default | Make this my default address (idempotent)
 [*AddressesApi*](doc/AddressesApi.md) | [**updateAddressApiV1AddressesAddressIdPatch**](doc/AddressesApi.md#updateaddressapiv1addressesaddressidpatch) | **PATCH** /api/v1/addresses/{address_id} | Update some fields of an address
+[*AdminApi*](doc/AdminApi.md) | [**createProductApiV1AdminProductsPost**](doc/AdminApi.md#createproductapiv1adminproductspost) | **POST** /api/v1/admin/products | Create a product (add variants next)
+[*AdminApi*](doc/AdminApi.md) | [**createVariantApiV1AdminProductsProductIdVariantsPost**](doc/AdminApi.md#createvariantapiv1adminproductsproductidvariantspost) | **POST** /api/v1/admin/products/{product_id}/variants | Add a variant (pack size) with its starting stock
+[*AdminApi*](doc/AdminApi.md) | [**getOrderApiV1AdminOrdersOrderIdGet**](doc/AdminApi.md#getorderapiv1adminordersorderidget) | **GET** /api/v1/admin/orders/{order_id} | One order with customer and allowed actions
+[*AdminApi*](doc/AdminApi.md) | [**getProductApiV1AdminProductsProductIdGet**](doc/AdminApi.md#getproductapiv1adminproductsproductidget) | **GET** /api/v1/admin/products/{product_id} | One product with variants and stock
+[*AdminApi*](doc/AdminApi.md) | [**listOrdersApiV1AdminOrdersGet**](doc/AdminApi.md#listordersapiv1adminordersget) | **GET** /api/v1/admin/orders | All orders, newest first
+[*AdminApi*](doc/AdminApi.md) | [**listProductsApiV1AdminProductsGet**](doc/AdminApi.md#listproductsapiv1adminproductsget) | **GET** /api/v1/admin/products | All products (any status)
+[*AdminApi*](doc/AdminApi.md) | [**orderActionApiV1AdminOrdersOrderIdActionsPost**](doc/AdminApi.md#orderactionapiv1adminordersorderidactionspost) | **POST** /api/v1/admin/orders/{order_id}/actions | Fulfil, cancel or mark a COD order undelivered. Requires Idempotency-Key.
+[*AdminApi*](doc/AdminApi.md) | [**setStockApiV1AdminVariantsVariantIdStockPut**](doc/AdminApi.md#setstockapiv1adminvariantsvariantidstockput) | **PUT** /api/v1/admin/variants/{variant_id}/stock | Set units on hand (idempotent)
+[*AdminApi*](doc/AdminApi.md) | [**updateProductApiV1AdminProductsProductIdPatch**](doc/AdminApi.md#updateproductapiv1adminproductsproductidpatch) | **PATCH** /api/v1/admin/products/{product_id} | Update product fields (partial)
+[*AdminApi*](doc/AdminApi.md) | [**updateVariantApiV1AdminVariantsVariantIdPatch**](doc/AdminApi.md#updatevariantapiv1adminvariantsvariantidpatch) | **PATCH** /api/v1/admin/variants/{variant_id} | Update a variant (name, options, price, active)
 [*AuthApi*](doc/AuthApi.md) | [**logoutApiV1AuthLogoutPost**](doc/AuthApi.md#logoutapiv1authlogoutpost) | **POST** /api/v1/auth/logout | Revoke this sign-in&#39;s refresh tokens (idempotent)
 [*AuthApi*](doc/AuthApi.md) | [**meApiV1MeGet**](doc/AuthApi.md#meapiv1meget) | **GET** /api/v1/me | The signed-in user&#39;s profile
 [*AuthApi*](doc/AuthApi.md) | [**refreshApiV1AuthRefreshPost**](doc/AuthApi.md#refreshapiv1authrefreshpost) | **POST** /api/v1/auth/refresh | Rotate the refresh token and get a new access token
@@ -102,6 +112,19 @@ Class | Method | HTTP request | Description
  - [AddressList](doc/AddressList.md)
  - [AddressOut](doc/AddressOut.md)
  - [AddressUpdate](doc/AddressUpdate.md)
+ - [AdminCustomer](doc/AdminCustomer.md)
+ - [AdminOrder](doc/AdminOrder.md)
+ - [AdminOrderActionIn](doc/AdminOrderActionIn.md)
+ - [AdminOrderList](doc/AdminOrderList.md)
+ - [AdminOrderSummary](doc/AdminOrderSummary.md)
+ - [AdminProduct](doc/AdminProduct.md)
+ - [AdminProductCreate](doc/AdminProductCreate.md)
+ - [AdminProductList](doc/AdminProductList.md)
+ - [AdminProductSummary](doc/AdminProductSummary.md)
+ - [AdminProductUpdate](doc/AdminProductUpdate.md)
+ - [AdminVariant](doc/AdminVariant.md)
+ - [AdminVariantCreate](doc/AdminVariantCreate.md)
+ - [AdminVariantUpdate](doc/AdminVariantUpdate.md)
  - [CartItemOut](doc/CartItemOut.md)
  - [CartOut](doc/CartOut.md)
  - [CartSummary](doc/CartSummary.md)
@@ -139,8 +162,10 @@ Class | Method | HTTP request | Description
  - [SetQuantity](doc/SetQuantity.md)
  - [ShippingAddressOut](doc/ShippingAddressOut.md)
  - [SignInResponse](doc/SignInResponse.md)
+ - [SpecIn](doc/SpecIn.md)
  - [StateList](doc/StateList.md)
  - [StateOut](doc/StateOut.md)
+ - [StockUpdate](doc/StockUpdate.md)
  - [TokenPair](doc/TokenPair.md)
  - [UserProfile](doc/UserProfile.md)
  - [VariantDetail](doc/VariantDetail.md)

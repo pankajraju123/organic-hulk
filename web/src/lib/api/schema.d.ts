@@ -75,6 +75,144 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All orders, newest first */
+        get: operations["list_orders_api_v1_admin_orders_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/{order_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One order with customer and allowed actions */
+        get: operations["get_order_api_v1_admin_orders__order_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/{order_id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fulfil, cancel or mark a COD order undelivered. Requires Idempotency-Key. */
+        post: operations["order_action_api_v1_admin_orders__order_id__actions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All products (any status) */
+        get: operations["list_products_api_v1_admin_products_get"];
+        put?: never;
+        /** Create a product (add variants next) */
+        post: operations["create_product_api_v1_admin_products_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/products/{product_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One product with variants and stock */
+        get: operations["get_product_api_v1_admin_products__product_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update product fields (partial) */
+        patch: operations["update_product_api_v1_admin_products__product_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/products/{product_id}/variants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a variant (pack size) with its starting stock */
+        post: operations["create_variant_api_v1_admin_products__product_id__variants_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/variants/{variant_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update a variant (name, options, price, active) */
+        patch: operations["update_variant_api_v1_admin_variants__variant_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/variants/{variant_id}/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set units on hand (idempotent) */
+        put: operations["set_stock_api_v1_admin_variants__variant_id__stock_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/logout": {
         parameters: {
             query?: never;
@@ -523,6 +661,318 @@ export interface components {
             /** State Code */
             state_code?: ("01" | "02" | "03" | "04" | "05" | "06" | "07" | "08" | "09" | "10" | "11" | "12" | "13" | "14" | "15" | "16" | "17" | "18" | "19" | "20" | "21" | "22" | "23" | "24" | "26" | "27" | "29" | "30" | "31" | "32" | "33" | "34" | "35" | "36" | "37" | "38") | null;
         };
+        /** AdminCustomer */
+        AdminCustomer: {
+            /** Email */
+            email: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /** AdminOrder */
+        AdminOrder: {
+            /** Allowed Actions */
+            allowed_actions: ("fulfill" | "cancel" | "delivery_failed")[];
+            customer: components["schemas"]["AdminCustomer"];
+            order: components["schemas"]["OrderOut"];
+        };
+        /** AdminOrderActionIn */
+        AdminOrderActionIn: {
+            /**
+             * Action
+             * @description `fulfill`: paid/confirmed → fulfilled (COD: cash collected). `cancel`: pending_payment/confirmed → cancelled (stock released / restocked). `delivery_failed`: COD confirmed → cancelled, restocked, COD payment failed.
+             * @enum {string}
+             */
+            action: "fulfill" | "cancel" | "delivery_failed";
+        };
+        /** AdminOrderList */
+        AdminOrderList: {
+            /** Data */
+            data: components["schemas"]["AdminOrderSummary"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** AdminOrderSummary */
+        AdminOrderSummary: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Customer Email */
+            customer_email: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Item Count */
+            item_count: number;
+            /** Number */
+            number: string;
+            /**
+             * Payment Method
+             * @enum {string}
+             */
+            payment_method: "cod" | "online";
+            /** Payment Status */
+            payment_status: string | null;
+            /** Status */
+            status: string;
+            total: components["schemas"]["Money"];
+        };
+        /** AdminProduct */
+        AdminProduct: {
+            /** Badges */
+            badges: ("organic" | "best_seller" | "bulk_save" | "new_arrival")[];
+            category: components["schemas"]["CategoryRef"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Description */
+            description: string | null;
+            /** Featured Rank */
+            featured_rank: number;
+            /** Gst Rate Above Slab Bps */
+            gst_rate_above_slab_bps: number | null;
+            /** Gst Rate Bps */
+            gst_rate_bps: number;
+            /** Gst Slab Threshold Amount */
+            gst_slab_threshold_amount: number | null;
+            /** Hsn Code */
+            hsn_code: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Images */
+            images: components["schemas"]["ProductImageOut"][];
+            /** Short Note */
+            short_note: string | null;
+            /** Slug */
+            slug: string;
+            /** Specs */
+            specs: components["schemas"]["ProductSpec"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "active" | "archived";
+            /** Tags */
+            tags: string[];
+            /** Title */
+            title: string;
+            /** Unit Label */
+            unit_label: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Variants
+             * @description Not deleted; inactive ones included.
+             */
+            variants: components["schemas"]["AdminVariant"][];
+        };
+        /** AdminProductCreate */
+        AdminProductCreate: {
+            /** Badges */
+            badges?: ("organic" | "best_seller" | "bulk_save" | "new_arrival")[] | null;
+            /** Category Slug */
+            category_slug?: string | null;
+            /** Description */
+            description?: string | null;
+            /**
+             * Featured Rank
+             * @default 0
+             */
+            featured_rank: number;
+            /** Gst Rate Above Slab Bps */
+            gst_rate_above_slab_bps?: number | null;
+            /**
+             * Gst Rate Bps
+             * @description Basis points: 1800 = 18%.
+             */
+            gst_rate_bps: number;
+            /** Gst Slab Threshold Amount */
+            gst_slab_threshold_amount?: number | null;
+            /** Hsn Code */
+            hsn_code?: string | null;
+            /** Short Note */
+            short_note?: string | null;
+            /** Slug */
+            slug: string;
+            /** Specs */
+            specs?: components["schemas"]["SpecIn"][] | null;
+            /**
+             * Status
+             * @description Use `draft` until variants and stock are set.
+             * @enum {string}
+             */
+            status: "draft" | "active" | "archived";
+            /** Tags */
+            tags?: string[] | null;
+            /** Title */
+            title: string;
+            /**
+             * Unit Label
+             * @default pack
+             */
+            unit_label: string;
+        };
+        /** AdminProductList */
+        AdminProductList: {
+            /** Data */
+            data: components["schemas"]["AdminProductSummary"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** AdminProductSummary */
+        AdminProductSummary: {
+            /**
+             * Available
+             * @description Sum of available units over active variants.
+             */
+            available: number;
+            category: components["schemas"]["CategoryRef"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            min_price: components["schemas"]["Money"] | null;
+            /** Slug */
+            slug: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "active" | "archived";
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Variant Count */
+            variant_count: number;
+        };
+        /**
+         * AdminProductUpdate
+         * @description Partial update: send only fields to change. `null` clears nullable fields.
+         */
+        AdminProductUpdate: {
+            /** Badges */
+            badges?: ("organic" | "best_seller" | "bulk_save" | "new_arrival")[] | null;
+            /** Category Slug */
+            category_slug?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Featured Rank */
+            featured_rank?: number | null;
+            /** Gst Rate Above Slab Bps */
+            gst_rate_above_slab_bps?: number | null;
+            /** Gst Rate Bps */
+            gst_rate_bps?: number | null;
+            /** Gst Slab Threshold Amount */
+            gst_slab_threshold_amount?: number | null;
+            /** Hsn Code */
+            hsn_code?: string | null;
+            /** Short Note */
+            short_note?: string | null;
+            /** Slug */
+            slug?: string | null;
+            /** Specs */
+            specs?: components["schemas"]["SpecIn"][] | null;
+            /** Status */
+            status?: ("draft" | "active" | "archived") | null;
+            /** Tags */
+            tags?: string[] | null;
+            /** Title */
+            title?: string | null;
+            /** Unit Label */
+            unit_label?: string | null;
+        };
+        /** AdminVariant */
+        AdminVariant: {
+            /**
+             * Available
+             * @description on_hand − reserved, never negative.
+             */
+            available: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Active */
+            is_active: boolean;
+            /** Name */
+            name: string;
+            /** On Hand */
+            on_hand: number;
+            /** Options */
+            options: {
+                [key: string]: unknown;
+            };
+            price: components["schemas"]["Money"];
+            /**
+             * Reserved
+             * @description Held by unpaid online orders.
+             */
+            reserved: number;
+            /** Sku */
+            sku: string;
+        };
+        /** AdminVariantCreate */
+        AdminVariantCreate: {
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+            /** Name */
+            name: string;
+            /**
+             * On Hand
+             * @default 0
+             */
+            on_hand: number;
+            /** Options */
+            options?: {
+                [key: string]: string;
+            } | null;
+            /**
+             * Price Amount
+             * @description Paise.
+             */
+            price_amount: number;
+            /**
+             * Sku
+             * @description Uppercase letters, digits, . _ -
+             */
+            sku: string;
+        };
+        /** AdminVariantUpdate */
+        AdminVariantUpdate: {
+            /** Is Active */
+            is_active?: boolean | null;
+            /** Name */
+            name?: string | null;
+            /** Options */
+            options?: {
+                [key: string]: string;
+            } | null;
+            /** Price Amount */
+            price_amount?: number | null;
+        };
         /** CartItemOut */
         CartItemOut: {
             /** @description Unit price when first added to the cart. */
@@ -833,7 +1283,7 @@ export interface components {
         /** OrderOut */
         OrderOut: {
             /** Cancellation Reason */
-            cancellation_reason: ("customer" | "payment_failed" | "payment_expired") | null;
+            cancellation_reason: ("customer" | "payment_failed" | "payment_expired" | "seller" | "delivery_failed") | null;
             /** Cancelled At */
             cancelled_at: string | null;
             /**
@@ -1215,6 +1665,13 @@ export interface components {
             token_type: "bearer";
             user: components["schemas"]["UserProfile"];
         };
+        /** SpecIn */
+        SpecIn: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
         /** StateList */
         StateList: {
             /** Data */
@@ -1226,6 +1683,14 @@ export interface components {
             code: string;
             /** Name */
             name: string;
+        };
+        /** StockUpdate */
+        StockUpdate: {
+            /**
+             * On Hand
+             * @description Units physically in stock (must be ≥ reserved).
+             */
+            on_hand: number;
         };
         /** TokenPair */
         TokenPair: {
@@ -1262,6 +1727,12 @@ export interface components {
             id: string;
             /** Phone */
             phone: string | null;
+            /**
+             * Role
+             * @description `admin` can use /api/v1/admin/*.
+             * @enum {string}
+             */
+            role: "customer" | "admin";
         };
         /** VariantDetail */
         VariantDetail: {
@@ -1654,6 +2125,661 @@ export interface operations {
                 };
             };
             /** @description `validation_error`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_orders_api_v1_admin_orders_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+                status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOrderList"];
+                };
+            };
+            /** @description `unauthenticated` or `token_expired`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `admin_required` (signed in, not an admin). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `validation_error` or `invalid_cursor`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_order_api_v1_admin_orders__order_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOrder"];
+                };
+            };
+            /** @description `unauthenticated` or `token_expired`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `admin_required` (signed in, not an admin). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `order_not_found`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `validation_error`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    order_action_api_v1_admin_orders__order_id__actions_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A UUID generated once per user action; reuse it on retries. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminOrderActionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOrder"];
+                };
+            };
+            /** @description `unauthenticated` or `token_expired`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `admin_required` (signed in, not an admin). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `order_not_found`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `order_action_not_allowed` (`meta.allowed`) or `idempotency_in_progress`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `validation_error` or `idempotency_key_mismatch`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_products_api_v1_admin_products_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+                q?: string | null;
+                status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProductList"];
+                };
+            };
+            /** @description `unauthenticated` or `token_expired`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `admin_required` (signed in, not an admin). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `validation_error` or `invalid_cursor`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_product_api_v1_admin_products_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminProductCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProduct"];
+                };
+            };
+            /** @description `unauthenticated` or `token_expired`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `admin_required` (signed in, not an admin). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `product_not_found` / `variant_not_found`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `slug_taken` / `sku_taken`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `validation_error`, `category_not_found` or `constraint_violation`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_product_api_v1_admin_products__product_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProduct"];
+                };
+            };
+            /** @description `unauthenticated` or `token_expired`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `admin_required` (signed in, not an admin). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `product_not_found` / `variant_not_found`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `slug_taken` / `sku_taken`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `validation_error`, `category_not_found` or `constraint_violation`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_product_api_v1_admin_products__product_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminProductUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProduct"];
+                };
+            };
+            /** @description `unauthenticated` or `token_expired`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `admin_required` (signed in, not an admin). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `product_not_found` / `variant_not_found`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `slug_taken` / `sku_taken`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `validation_error`, `category_not_found` or `constraint_violation`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_variant_api_v1_admin_products__product_id__variants_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminVariantCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProduct"];
+                };
+            };
+            /** @description `unauthenticated` or `token_expired`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `admin_required` (signed in, not an admin). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `product_not_found` / `variant_not_found`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `slug_taken` / `sku_taken`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `validation_error`, `category_not_found` or `constraint_violation`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_variant_api_v1_admin_variants__variant_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                variant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminVariantUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProduct"];
+                };
+            };
+            /** @description `unauthenticated` or `token_expired`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `admin_required` (signed in, not an admin). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `product_not_found` / `variant_not_found`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `slug_taken` / `sku_taken`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `validation_error`, `category_not_found` or `constraint_violation`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    set_stock_api_v1_admin_variants__variant_id__stock_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                variant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StockUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProduct"];
+                };
+            };
+            /** @description `unauthenticated` or `token_expired`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `admin_required` (signed in, not an admin). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `product_not_found` / `variant_not_found`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `stock_below_reserved`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `validation_error`, `category_not_found` or `constraint_violation`. */
             422: {
                 headers: {
                     [name: string]: unknown;

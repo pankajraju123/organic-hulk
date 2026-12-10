@@ -311,7 +311,11 @@ customer(r'customer'),
 @JsonValue(r'payment_failed')
 paymentFailed(r'payment_failed'),
 @JsonValue(r'payment_expired')
-paymentExpired(r'payment_expired');
+paymentExpired(r'payment_expired'),
+@JsonValue(r'seller')
+seller(r'seller'),
+@JsonValue(r'delivery_failed')
+deliveryFailed(r'delivery_failed');
 
 const OrderOutCancellationReasonEnum(this.value);
 

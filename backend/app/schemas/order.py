@@ -78,7 +78,9 @@ OrderStatusLiteral = Literal[
     "refunded",
     "partially_refunded",
 ]
-CancellationReasonLiteral = Literal["customer", "payment_failed", "payment_expired"]
+CancellationReasonLiteral = Literal[
+    "customer", "payment_failed", "payment_expired", "seller", "delivery_failed"
+]
 PaymentStatusLiteral = Literal[
     "requires_action", "processing", "succeeded", "failed", "refunded", "partially_refunded"
 ]

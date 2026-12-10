@@ -29,7 +29,13 @@ def _err(description: str) -> dict[str, Any]:
 
 
 def _profile(user: User) -> UserProfile:
-    return UserProfile(id=user.id, email=user.email, phone=user.phone, full_name=user.full_name)
+    return UserProfile(
+        id=user.id,
+        email=user.email,
+        phone=user.phone,
+        full_name=user.full_name,
+        role=user.role,  # type: ignore[arg-type]  # DB CHECK limits the values
+    )
 
 
 def _sign_in_response(result: auth_service.SignIn) -> SignInResponse:

@@ -35,19 +35,36 @@ class AccountScreen extends ConsumerWidget {
               label: const Text('Sign out'),
             ),
           ],
-          const SizedBox(height: 32),
+          const SizedBox(height: 24),
+          if (user != null) ...[
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(LucideIcons.package),
+              title: const Text('Orders'),
+              trailing: const Icon(LucideIcons.chevronRight),
+              onTap: () => context.go('/orders'),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(LucideIcons.mapPin),
+              title: const Text('Addresses'),
+              trailing: const Icon(LucideIcons.chevronRight),
+              onTap: () => context.push('/addresses'),
+            ),
+            if (user.role.value == 'admin')
+              const ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(LucideIcons.shieldCheck),
+                title: Text('You are a store admin'),
+                subtitle: Text('Manage products, stock and orders at /admin on the website.'),
+              ),
+          ],
           const Divider(),
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(LucideIcons.server),
             title: const Text('API server'),
             subtitle: Text(AppConfig.apiBaseUrl),
-          ),
-          const ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(LucideIcons.package),
-            title: Text('Orders, addresses and checkout'),
-            subtitle: Text('Coming in the next mobile step. Use the website meanwhile.'),
           ),
         ],
       ),

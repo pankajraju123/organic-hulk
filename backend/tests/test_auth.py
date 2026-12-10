@@ -117,6 +117,7 @@ def test_first_sign_in_creates_user_and_me_works(api: TestClient, mailer: FakeMa
         "email": EMAIL,
         "phone": None,
         "full_name": None,
+        "role": "admin",  # first user while no admin exists (bootstrap, on in test env)
     }
 
     me = api.get("/api/v1/me", headers=_bearer(body["access_token"]))

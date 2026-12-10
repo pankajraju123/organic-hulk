@@ -2,6 +2,19 @@ import 'package:storefront_api/src/model/address_create.dart';
 import 'package:storefront_api/src/model/address_list.dart';
 import 'package:storefront_api/src/model/address_out.dart';
 import 'package:storefront_api/src/model/address_update.dart';
+import 'package:storefront_api/src/model/admin_customer.dart';
+import 'package:storefront_api/src/model/admin_order.dart';
+import 'package:storefront_api/src/model/admin_order_action_in.dart';
+import 'package:storefront_api/src/model/admin_order_list.dart';
+import 'package:storefront_api/src/model/admin_order_summary.dart';
+import 'package:storefront_api/src/model/admin_product.dart';
+import 'package:storefront_api/src/model/admin_product_create.dart';
+import 'package:storefront_api/src/model/admin_product_list.dart';
+import 'package:storefront_api/src/model/admin_product_summary.dart';
+import 'package:storefront_api/src/model/admin_product_update.dart';
+import 'package:storefront_api/src/model/admin_variant.dart';
+import 'package:storefront_api/src/model/admin_variant_create.dart';
+import 'package:storefront_api/src/model/admin_variant_update.dart';
 import 'package:storefront_api/src/model/cart_item_out.dart';
 import 'package:storefront_api/src/model/cart_out.dart';
 import 'package:storefront_api/src/model/cart_summary.dart';
@@ -39,8 +52,10 @@ import 'package:storefront_api/src/model/related_products.dart';
 import 'package:storefront_api/src/model/set_quantity.dart';
 import 'package:storefront_api/src/model/shipping_address_out.dart';
 import 'package:storefront_api/src/model/sign_in_response.dart';
+import 'package:storefront_api/src/model/spec_in.dart';
 import 'package:storefront_api/src/model/state_list.dart';
 import 'package:storefront_api/src/model/state_out.dart';
+import 'package:storefront_api/src/model/stock_update.dart';
 import 'package:storefront_api/src/model/token_pair.dart';
 import 'package:storefront_api/src/model/user_profile.dart';
 import 'package:storefront_api/src/model/variant_detail.dart';
@@ -72,6 +87,32 @@ final _regMap = RegExp(r'^Map<String,(.*)>$');
           return AddressOut.fromJson(value as Map<String, dynamic>) as ReturnType;
         case 'AddressUpdate':
           return AddressUpdate.fromJson(value as Map<String, dynamic>) as ReturnType;
+        case 'AdminCustomer':
+          return AdminCustomer.fromJson(value as Map<String, dynamic>) as ReturnType;
+        case 'AdminOrder':
+          return AdminOrder.fromJson(value as Map<String, dynamic>) as ReturnType;
+        case 'AdminOrderActionIn':
+          return AdminOrderActionIn.fromJson(value as Map<String, dynamic>) as ReturnType;
+        case 'AdminOrderList':
+          return AdminOrderList.fromJson(value as Map<String, dynamic>) as ReturnType;
+        case 'AdminOrderSummary':
+          return AdminOrderSummary.fromJson(value as Map<String, dynamic>) as ReturnType;
+        case 'AdminProduct':
+          return AdminProduct.fromJson(value as Map<String, dynamic>) as ReturnType;
+        case 'AdminProductCreate':
+          return AdminProductCreate.fromJson(value as Map<String, dynamic>) as ReturnType;
+        case 'AdminProductList':
+          return AdminProductList.fromJson(value as Map<String, dynamic>) as ReturnType;
+        case 'AdminProductSummary':
+          return AdminProductSummary.fromJson(value as Map<String, dynamic>) as ReturnType;
+        case 'AdminProductUpdate':
+          return AdminProductUpdate.fromJson(value as Map<String, dynamic>) as ReturnType;
+        case 'AdminVariant':
+          return AdminVariant.fromJson(value as Map<String, dynamic>) as ReturnType;
+        case 'AdminVariantCreate':
+          return AdminVariantCreate.fromJson(value as Map<String, dynamic>) as ReturnType;
+        case 'AdminVariantUpdate':
+          return AdminVariantUpdate.fromJson(value as Map<String, dynamic>) as ReturnType;
         case 'CartItemOut':
           return CartItemOut.fromJson(value as Map<String, dynamic>) as ReturnType;
         case 'CartOut':
@@ -146,10 +187,14 @@ final _regMap = RegExp(r'^Map<String,(.*)>$');
           return ShippingAddressOut.fromJson(value as Map<String, dynamic>) as ReturnType;
         case 'SignInResponse':
           return SignInResponse.fromJson(value as Map<String, dynamic>) as ReturnType;
+        case 'SpecIn':
+          return SpecIn.fromJson(value as Map<String, dynamic>) as ReturnType;
         case 'StateList':
           return StateList.fromJson(value as Map<String, dynamic>) as ReturnType;
         case 'StateOut':
           return StateOut.fromJson(value as Map<String, dynamic>) as ReturnType;
+        case 'StockUpdate':
+          return StockUpdate.fromJson(value as Map<String, dynamic>) as ReturnType;
         case 'TokenPair':
           return TokenPair.fromJson(value as Map<String, dynamic>) as ReturnType;
         case 'UserProfile':

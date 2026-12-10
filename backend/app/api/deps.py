@@ -13,6 +13,7 @@ from app.config import Settings, get_settings
 from app.core.errors import AppError
 from app.core.security import decode_access_token
 from app.models import User
+from app.models.enums import UserRole
 
 # auto_error=False: we raise our own 401 envelope instead of FastAPI's default 403.
 _bearer = HTTPBearer(auto_error=False, description="Access token from /auth/otp/verify.")
@@ -53,6 +54,13 @@ async def get_current_user(
         raise _unauthenticated("Invalid access token.")
     if not user.is_active:
         raise AppError(403, "account_disabled", "This account is disabled.")
+    return user
+
+
+async def require_admin(user: Annotated[User, Depends(get_current_user)]) -> User:
+    """Admin-only routes: 401 without a valid token, 403 `admin_required` for customers."""
+    if user.role != UserRole.ADMIN:
+        raise AppError(403, "admin_required", "This area is for store admins only.")
     return user
 
 

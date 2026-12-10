@@ -75,6 +75,7 @@ class UserProfile(StrictModel):
     email: str | None
     phone: str | None
     full_name: str | None
+    role: Literal["customer", "admin"] = Field(description="`admin` can use /api/v1/admin/*.")
 
 
 class SignInResponse(TokenPair):

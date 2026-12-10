@@ -355,6 +355,8 @@ const _$OrderOutCancellationReasonEnumEnumMap = {
   OrderOutCancellationReasonEnum.customer: 'customer',
   OrderOutCancellationReasonEnum.paymentFailed: 'payment_failed',
   OrderOutCancellationReasonEnum.paymentExpired: 'payment_expired',
+  OrderOutCancellationReasonEnum.seller: 'seller',
+  OrderOutCancellationReasonEnum.deliveryFailed: 'delivery_failed',
 };
 
 const _$OrderOutPaymentMethodEnumEnumMap = {

@@ -59,6 +59,8 @@ class CancellationReason(StrEnum):
     CUSTOMER = "customer"  # POST /orders/{id}/cancel
     PAYMENT_FAILED = "payment_failed"  # gateway reported a failed or cancelled payment
     PAYMENT_EXPIRED = "payment_expired"  # unpaid past the stock hold window
+    SELLER = "seller"  # admin cancelled (out of stock, cannot deliver, …)
+    DELIVERY_FAILED = "delivery_failed"  # COD returned undelivered / refused at the door
 
 
 class PaymentStatus(StrEnum):

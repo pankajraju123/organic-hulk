@@ -29,6 +29,7 @@ from app.db.ids import uuid7
 from app.models import OtpChallenge, RefreshToken, User
 from app.models.enums import OtpChannel
 from app.services.otp_delivery import OtpDeliveryError, OtpSender
+from app.services.roles import apply_sign_in_role
 
 logger = logging.getLogger(__name__)
 
@@ -185,6 +186,7 @@ async def verify_otp(
     elif channel is OtpChannel.SMS and user.phone_verified_at is None:
         user.phone_verified_at = now
 
+    await apply_sign_in_role(session, settings, user, created=inserted_id is not None)
     tokens = await _issue_tokens(session, settings, user.id, family_id=uuid7(), now=now)
     await session.commit()
     return SignIn(user=user, tokens=tokens, is_new_user=inserted_id is not None)

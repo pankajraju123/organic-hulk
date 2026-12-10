@@ -3,9 +3,10 @@
 Flutter 3.50 · Riverpod 3 · go_router · Dio client generated from `backend/openapi.json`
 (`packages/storefront_api`, never edited by hand). Design tokens: `docs/design-system.md`.
 
-What works today: browse and search the catalog, categories and sorting, product page (pack
-sizes, specs, related), email-OTP sign-in with tokens in the phone's secure storage, and the cart
-(add, change quantity, remove, free-delivery progress). Checkout, orders and addresses come next.
+What works: browse and search the catalog, categories and sorting, product page (pack sizes,
+specs, related), email-OTP sign-in with tokens in the phone's secure storage, the cart, checkout
+(address book, Cash on Delivery or online payment through the simulated gateway in a browser tab),
+order history and order detail (GST split, payment state, Pay now, Cancel).
 
 ---
 

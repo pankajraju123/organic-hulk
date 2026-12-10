@@ -1,5 +1,5 @@
 "use client";
-import { LogOut, Menu, Package, ShoppingBag, Truck, User, X } from "lucide-react";
+import { LogOut, Menu, Package, ShieldCheck, ShoppingBag, Truck, User, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -93,6 +93,12 @@ export function Header() {
                     <Package aria-hidden className="size-4" />
                     Orders
                   </Link>
+                  {user.role === "admin" && (
+                    <Link href="/admin" className="hidden min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-primary hover:bg-surface sm:flex">
+                      <ShieldCheck aria-hidden className="size-4" />
+                      Admin
+                    </Link>
+                  )}
                   <button
                     type="button"
                     title={`Sign out (${user.email ?? ""})`}
@@ -191,6 +197,13 @@ export function Header() {
                       Addresses
                     </Link>
                   </li>
+                  {user.role === "admin" && (
+                    <li>
+                      <Link href="/admin" onClick={() => setMenuOpen(false)} className="flex min-h-12 items-center gap-2 rounded-xl px-3 font-medium text-primary hover:bg-surface">
+                        <ShieldCheck aria-hidden className="size-4" /> Admin panel
+                      </Link>
+                    </li>
+                  )}
                   <li>
                     <button
                       type="button"

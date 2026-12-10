@@ -73,7 +73,7 @@ This is the authoritative reference for the product-selling platform. If code an
     ├── lib/
     │   ├── main.dart, router.dart
     │   ├── core/                # config, api (Dio + auth interceptor), auth, theme tokens, money
-    │   └── features/<feature>/  # catalog, cart, auth, account (screens + providers)
+    │   └── features/<feature>/  # catalog, cart, checkout, orders, addresses, auth, account
     └── test/
 ```
 
@@ -129,8 +129,18 @@ Conventions for all tables:
 | phone | varchar(13) null | unique, E.164 `+91[6-9]XXXXXXXXX` (CHECK). For SMS OTP later. |
 | phone_verified_at | timestamptz null | set on first successful SMS OTP (later) |
 | full_name | varchar(200) null | collected after first sign-in (`is_new_user`) |
-| role | `customer`, `admin` | default `customer` |
+| role | `customer`, `admin` | default `customer` (CHECK, since migration `0001`) |
 | is_active | bool | default true |
+
+**Roles (confirmed 2026-12-10).** `customer` shops; `admin` can also use `/api/v1/admin/*` and the web `/admin` panel. Rules live in `app/services/roles.py` and run inside the sign-in transaction:
+1. **Configured admins:** a user whose email is in `ADMIN_EMAILS` (JSON list, lowercased) becomes `admin` at sign-in, whether the account is new or existing.
+2. **Bootstrap (first user):** when no active admin exists, the user **being created** becomes `admin`.
+   - A transaction-scoped advisory lock (`pg_advisory_xact_lock`) makes simultaneous first sign-ups take turns, so only one wins.
+   - Existing accounts are never promoted by this rule.
+   - Controlled by `ADMIN_BOOTSTRAP_FIRST_USER`: unset means **on in `local`/`test` and off in `staging`/`production`**. On a live store, a stranger signing up while no admin exists must not become admin, so admins there come from `ADMIN_EMAILS` or the CLI.
+3. Everyone else is `customer`.
+- **CLI:** `python -m app.admin list | grant <email> | revoke <email>`. The account must already exist, and the **last active admin cannot be revoked**.
+- `GET /me` and the sign-in response include `role`, so clients can show admin entry points; the API is the authority.
 
 ### products
 | Field | Type | Rules |
@@ -245,7 +255,7 @@ One row per variant (single warehouse for now).
 | billing_address | jsonb snapshot, nullable |
 | idempotency_key | varchar(255), unique per `(user_id, idempotency_key)` |
 | reservation_expires_at | timestamptz null | online: end of the payment window (stock hold). Partial index `ix_orders_pending_payment_expiry` (where `status = 'pending_payment'`) serves the expiry sweep. |
-| cancellation_reason | `customer`, `payment_failed`, `payment_expired`, null | set together with `cancelled_at` (CHECK); a `cancelled` order always has both (CHECK) |
+| cancellation_reason | `customer`, `payment_failed`, `payment_expired`, `seller` (admin cancel), `delivery_failed` (COD returned undelivered; migration `0009`), null | set together with `cancelled_at` (CHECK); a `cancelled` order always has both (CHECK) |
 | cancelled_at | timestamptz null | |
 
 | order_items | Rules |
@@ -265,12 +275,15 @@ pending_payment → cancelled            (customer cancel / payment failed / pay
 cancelled       → paid                 (late capture after payment_failed / payment_expired, only if
                                         every line's stock is still available; otherwise the order
                                         stays cancelled and the payment is a refund due)
+paid            → fulfilled            (admin "fulfill" = delivered)
 paid            → cancelled → refunded (not built yet: paid orders can't be cancelled via the API)
 
 Cash on Delivery:
-confirmed → fulfilled                  (delivered; the COD payment is marked succeeded when cash is collected)
-confirmed → cancelled                  (user/admin cancel before dispatch, or returned undelivered)
+confirmed → fulfilled                  (admin "fulfill": delivered; the COD payment is marked succeeded = cash collected)
+confirmed → cancelled                  (customer or admin cancel before dispatch [customer | seller], or admin
+                                        "delivery_failed": returned undelivered; stock restocked, COD payment failed)
 ```
+Admin actions (`POST /admin/orders/{id}/actions`) only take these arrows: `fulfill` from `paid`/`confirmed`, `cancel` from `pending_payment`/`confirmed`, and `delivery_failed` from COD `confirmed`. Anything else returns `409 order_action_not_allowed`.
 
 ### payments
 | Field | Type | Rules |
@@ -425,7 +438,7 @@ Sign-up and sign-in are the same flow. No passwords. The response never reveals 
    - Presenting an already-revoked token is treated as theft: the **whole family** (that sign-in) is revoked, with `401` `refresh_token_reused`.
    - Other failures: `401` `invalid_refresh_token` or `refresh_token_expired`.
 4. `POST /api/v1/auth/logout {refresh_token}` returns `204` and revokes that sign-in's family. It is idempotent, and other devices stay signed in.
-5. `GET /api/v1/me` (Bearer) returns `{id, email, phone, full_name}`. Errors: `401` `unauthenticated` or `token_expired` (with `WWW-Authenticate: Bearer`), and `403` `account_disabled`.
+5. `GET /api/v1/me` (Bearer) returns `{id, email, phone, full_name, role}`. Errors: `401` `unauthenticated` or `token_expired` (with `WWW-Authenticate: Bearer`), and `403` `account_disabled`.
 
 **Tokens:** the access token is an HS256 JWT (`JWT_SECRET` ≥ 32 chars) lasting 15 min, with claims `iss=product-selling-api`, `sub`=user id, `typ=access`, `iat`, `exp`. The refresh token is opaque and lasts 30 days; only its sha256 is stored. Refresh tokens can never be used as access tokens.
 
@@ -544,6 +557,34 @@ These are settings, so changing a value needs only `.env`.
   - `GET /api/v1/payments/simulated/{provider_order_id}` serves an HTML page with the order number, amount, status and three buttons (design-system tokens).
   - The buttons `POST …/{succeed|fail|cancel}`. Each builds the gateway's signed webhook (`payment.captured`, or `payment.failed` with `error_reason` `payment_failed` / `payment_cancelled`), delivers it through the **same** `handle_webhook` code path, and returns `303` back to the page.
 
+### Admin (admins only, `/api/v1/admin/*`)
+Every route depends on `require_admin`: no or invalid token returns `401`, and a signed-in non-admin returns `403` **`admin_required`**. Products and variants are never hard-deleted (orders reference them): archive a product or deactivate a variant.
+- **Products:**
+  - `GET /admin/products?limit=50&cursor&q&status` returns `{data: [AdminProductSummary], next_cursor}`. It covers every status, newest first, and `q` matches title or slug. **AdminProductSummary** = `{id, slug, title, status, category, variant_count, available, min_price, updated_at}`.
+  - `POST /admin/products` returns `201 AdminProduct`. `status` is required; use `draft` until variants exist. `category_slug` must exist (`422 category_not_found`); a duplicate slug returns `409 slug_taken`. `badges`, `tags` and `specs` may be null (meaning none).
+  - `GET` and `PATCH /admin/products/{id}` (partial; `null` clears nullable fields; an empty body or null for a required field returns `422`).
+  - **AdminProduct** = all product fields plus `category`, `images` and `variants[]` = `{id, sku, name, options, price, is_active, on_hand, reserved, available}` (inactive variants included).
+- **Variants and stock:**
+  - `POST /admin/products/{id}/variants` `{sku, name, price_amount, on_hand?, options?, is_active?}` returns `201 AdminProduct`. The SKU is uppercase (`^[A-Z0-9][A-Z0-9._-]{1,63}$`); a duplicate returns `409 sku_taken`. An inventory row is created with `on_hand`.
+  - `PATCH /admin/variants/{id}` `{name?, price_amount?, options?, is_active?}` returns `AdminProduct`. Live prices mean carts see the change at once, flagged `price_changed`.
+  - `PUT /admin/variants/{id}/stock` `{on_hand}` returns `AdminProduct`. It is idempotent, row-locked, and never below `reserved` (`409 stock_below_reserved`, `meta.reserved`).
+- **Orders:**
+  - `GET /admin/orders?limit=50&cursor&status` returns `{data: [AdminOrderSummary], next_cursor}`. **AdminOrderSummary** = `{id, number, status, payment_method, payment_status, total, item_count, customer_email, created_at}`.
+  - `GET /admin/orders/{id}` returns **AdminOrder** = `{order: Order, customer: {id, email}, allowed_actions[]}`.
+  - `POST /admin/orders/{id}/actions` `{action: fulfill | cancel | delivery_failed}` requires an **Idempotency-Key** (scoped to the admin) and returns `AdminOrder`. Transitions follow §3 "Order state machine" under the order row lock; replays carry `Idempotent-Replayed: true`.
+
+### Web admin panel (`/admin`)
+- **Guard:** signed out goes to `/sign-in?next=/admin…`; signed in without admin rights shows **"Access denied"** with a link back to the shop. The API enforces the same rule, so the guard is only for UX.
+- **Header:** admins see an "Admin" link in the header and the mobile menu.
+- **Pages:**
+  - `/admin`: overview counts (COD to deliver, paid to deliver, awaiting payment, active products out of or low on stock), each linking to a filtered list.
+  - `/admin/products?status=`: table with search and status filter.
+  - `/admin/products/new`: product form, then pack sizes.
+  - `/admin/products/[id]`: product form (status, category, note, description, GST rate/HSN/slab, unit label, featured rank, tags, badges, specs) and pack sizes (name, price ₹, for-sale toggle, on hand with reserved/available, add pack size).
+  - `/admin/orders?status=` and `/admin/orders/[id]`: items, totals with GST split, payment, address, and action buttons with confirmation.
+- **Inputs:** prices are typed in rupees and GST in percent, parsed as text into paise/bps (no floating point).
+- **Photos:** still `python -m app.media`.
+
 ### Web app (Next.js storefront, `web/`)
 - **Run:** `cd web && npm run dev` serves http://localhost:3000 (the API must be on `API_BASE_URL`, default `http://127.0.0.1:8000`). Checks: `npm run lint`, `npm run typecheck`, `npm run build`. Regenerate API types after any spec change with `npm run gen:api`; never edit `src/lib/api/schema.d.ts` by hand.
 - **BFF:** the browser only ever calls its own origin.
@@ -622,7 +663,7 @@ These are settings, so changing a value needs only `.env`.
 - Any change to a route, schema or error code regenerates the snapshot **in the same change**. CI fails if the snapshot is stale.
 - Web (`openapi-typescript`) and mobile (`openapi-generator` → `dart-dio`) clients are **generated** from the snapshot. Never hand-edit generated clients.
   - Mobile generator settings (`mobile/tool/gen_api.sh`): OpenAPI Generator 7.28.0 (pinned in `mobile/openapitools.json`), `dart-dio` with `serializationLibrary=json_serializable`, followed by `build_runner`. The generated code (incl. `*.g.dart`) is committed, so building the app needs no Java.
-  - Generator constraints for schemas: don't use `const`/`Literal[True]` booleans, and don't put **defaults on response enum fields** (the dart-dio generator emits invalid Dart for both). Response fields that are always present are declared required.
+  - Generator constraints for schemas: don't use `const`/`Literal[True]` booleans, and don't give **any enum, list or dict field a default**, in requests or responses (the dart-dio generator emits invalid Dart). Response fields that are always present are declared required. Request lists and dicts default to `null` (meaning empty), and request enums are required.
 - Every endpoint declares its response models **and** its error responses (with `code` values) in the spec. Any endpoint with path, query or body parameters must declare `422: {"model": ErrorResponse}`, because FastAPI's default `HTTPValidationError` schema doesn't match our envelope. A test enforces that it never appears in the spec.
 - Within `/v1`, changes are additive only: new optional fields and new endpoints. Removing or renaming a field, or making it required, is breaking.
 
@@ -664,12 +705,19 @@ These are settings, so changing a value needs only `.env`.
 
 ## 7. Progress & Decisions Log
 
+- **2026-12-10**: Admin and remaining mobile flows built:
+  - **Roles:** `users.role` already existed (migration `0001`). Added `ADMIN_EMAILS`, the first-user bootstrap with an advisory lock (`ADMIN_BOOTSTRAP_FIRST_USER`, default on only in local/test), the `python -m app.admin` CLI (with a last-admin guard), and `role` in `/me` and sign-in.
+  - **Admin API** `/api/v1/admin/*` (`403 admin_required` for non-admins): products (list, create, get, patch), variants (create, patch), stock (`PUT …/stock`, never below reserved), orders (list, get, actions `fulfill` / `cancel` / `delivery_failed` with Idempotency-Key).
+  - Migration `0009` adds the cancellation reasons `seller` and `delivery_failed`.
+  - **Web** `/admin` panel: overview, products, product editor with pack sizes and stock, orders, order detail with actions. An "Access denied" screen is shown for non-admins.
+  - **Mobile:** checkout (choose or add an address, COD or simulated online via an in-app browser tab), order history (new Orders tab), order detail (items, GST split, payment state, Pay now, Cancel, polling while unpaid and refresh on app resume), and an address book. `url_launcher` added.
+- **2026-12-10**: **Confirmed** first-user admin bootstrap, at the owner's request. It is **off by default on staging/production** for safety: a stranger must not become admin if the store ever has no admin.
 - **2026-12-10**: Mobile app started (`mobile/`, Flutter 3.50 + Riverpod 3 + go_router):
   - Design-system v2 theme (Fraunces/Inter, tokens) with the generated `storefront_api` Dio client.
   - Screens: catalog (search, category chips, sort, 2-column cards with inline steppers), product page (pack sizes, specs, related), email OTP sign-in, cart (steppers, remove, free-delivery progress) and account.
   - Tokens in `flutter_secure_storage`. A queued Dio interceptor does a single-flight refresh on `token_expired`, and a refused refresh signs the user out.
   - Debug builds allow cleartext for the local API (via `adb reverse`); release builds are HTTPS-only.
-  - Checkout, orders and addresses on mobile come next.
+  - Checkout, orders and addresses on mobile followed later the same day (see the entry above).
 - **2026-12-10**: API schema tweaks for the Dart generator. The JSON is unchanged, so web and existing clients are unaffected:
   - `ProductGst.prices_include_gst` is `bool` (always true) instead of a `const`.
   - `TokenPair`/`SignInResponse.token_type`, `ErrorBody.details` and `CartOut.delivery` are now required, with no defaults.

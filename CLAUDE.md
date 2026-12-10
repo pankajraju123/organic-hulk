@@ -21,7 +21,8 @@ Product-selling platform: a Flutter mobile app (iOS + Android, top priority) and
 - Validate strictly: Pydantic `strict=True, extra="forbid"`, plus DB constraints. Never trust client prices or totals.
 - IDs are UUIDs. Timestamps are UTC.
 - All errors use the `{"error": {code, message, details, request_id}}` envelope.
-- `Idempotency-Key` is required on order, payment, cancel and refund POSTs.
+- `Idempotency-Key` is required on order, payment, cancel, refund and admin order-action POSTs.
+- Admin routes live under `/api/v1/admin/*` and depend on `require_admin` (`403 admin_required`); roles: SOT §3 users "Roles".
 - Online payment status (Razorpay or simulated) changes only via verified, deduplicated webhooks; the simulated checkout page goes through the same webhook handler. COD is settled on cash collection.
 - API changes regenerate `backend/openapi.json` in the same change. Never hand-edit generated clients.
 - Migrations are append-only. Every behavior change gets a test.

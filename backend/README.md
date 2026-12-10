@@ -52,9 +52,24 @@ Sample catalog for local development (safe to re-run; matches by slug and never 
 .venv/bin/python -m app.seed
 ```
 
+## Admins
+
+Locally, the **first account created while no admin exists becomes admin** (sign in once on the
+website or app). Other ways (the account must exist first):
+
+```bash
+.venv/bin/python -m app.admin list
+.venv/bin/python -m app.admin grant you@example.com
+.venv/bin/python -m app.admin revoke someone@example.com   # the last admin can't be revoked
+```
+
+Or set `ADMIN_EMAILS=["you@example.com"]` in `.env` (applied at the next sign-in). On staging and
+production the first-user rule is off unless `ADMIN_BOOTSTRAP_FIRST_USER=true`. Admins manage
+products, stock and orders at `/admin` on the website.
+
 ## Product photos
 
-There is no admin panel yet; photos are managed from the command line. Files go to
+The admin panel doesn't upload photos yet; they are managed from the command line. Files go to
 `media/products/` and are served by the API at `/media/…`.
 
 ```bash

@@ -64,11 +64,23 @@ class Settings(BaseSettings):
     smtp_password: SecretStr | None = None
     smtp_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
 
+    # Admin role (SOT §3 users). Emails listed here are admin on sign-in (JSON list in the env).
+    admin_emails: list[str] = Field(default_factory=list)
+    # First user created while no admin exists becomes admin. None = on in local/test only.
+    admin_bootstrap_first_user: bool | None = None
+
     # SMS delivery is deferred (MSG91 + DLT later). "console" only for local experiments.
     sms_provider: Literal["disabled", "console"] = "disabled"
 
+    @property
+    def first_user_admin_enabled(self) -> bool:
+        if self.admin_bootstrap_first_user is not None:
+            return self.admin_bootstrap_first_user
+        return self.environment in ("local", "test")
+
     @model_validator(mode="after")
     def _validate_delivery_and_secrets(self) -> "Settings":
+        self.admin_emails = [e.strip().lower() for e in self.admin_emails if e.strip()]
         if self.email_provider == "smtp" and not (self.smtp_host and self.email_from):
             raise ValueError("EMAIL_PROVIDER=smtp needs SMTP_HOST and EMAIL_FROM")
         if self.payment_provider == "razorpay" and not (

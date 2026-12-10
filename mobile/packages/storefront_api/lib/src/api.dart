@@ -8,6 +8,7 @@ import 'package:storefront_api/src/auth/basic_auth.dart';
 import 'package:storefront_api/src/auth/bearer_auth.dart';
 import 'package:storefront_api/src/auth/oauth.dart';
 import 'package:storefront_api/src/api/addresses_api.dart';
+import 'package:storefront_api/src/api/admin_api.dart';
 import 'package:storefront_api/src/api/auth_api.dart';
 import 'package:storefront_api/src/api/cart_api.dart';
 import 'package:storefront_api/src/api/catalog_api.dart';
@@ -110,6 +111,12 @@ class StorefrontApi {
   /// by doing that all interceptors will not be executed
   AddressesApi getAddressesApi() {
     return AddressesApi(dio);
+  }
+
+  /// Get AdminApi instance, base route and serializer can be overridden by a given but be careful,
+  /// by doing that all interceptors will not be executed
+  AdminApi getAdminApi() {
+    return AdminApi(dio);
   }
 
   /// Get AuthApi instance, base route and serializer can be overridden by a given but be careful,

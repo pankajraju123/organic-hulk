@@ -48,14 +48,7 @@ class CartScreen extends ConsumerWidget {
                 _Summary(cart: c),
                 const SizedBox(height: 16),
                 FilledButton(
-                  onPressed: c.canCheckout
-                      ? () => ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Checkout in the app arrives in the next step. You can check out on the website today.'),
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        )
-                      : null,
+                  onPressed: c.canCheckout ? () => context.push('/checkout') : null,
                   child: const Text('Checkout'),
                 ),
                 if (!c.canCheckout)

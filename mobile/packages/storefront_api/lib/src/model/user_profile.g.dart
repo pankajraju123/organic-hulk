@@ -15,13 +15,21 @@ abstract class _$UserProfileCWProxy {
 
   UserProfile phone(String? phone);
 
+  UserProfile role(UserProfileRoleEnum role);
+
   /// This function **does support** nullification of nullable fields. All `null` values passed to `non-nullable` fields will be ignored. You can also use `UserProfile(...).copyWith.fieldName(...)` to override fields one at a time with nullification support.
   ///
   /// Usage
   /// ```dart
   /// UserProfile(...).copyWith(id: 12, name: "My name")
   /// ````
-  UserProfile call({String? email, String? fullName, String id, String? phone});
+  UserProfile call({
+    String? email,
+    String? fullName,
+    String id,
+    String? phone,
+    UserProfileRoleEnum role,
+  });
 }
 
 /// Proxy class for `copyWith` functionality. This is a callable class and can be used as follows: `instanceOfUserProfile.copyWith(...)`. Additionally contains functions for specific fields e.g. `instanceOfUserProfile.copyWith.fieldName(...)`
@@ -43,6 +51,9 @@ class _$UserProfileCWProxyImpl implements _$UserProfileCWProxy {
   UserProfile phone(String? phone) => this(phone: phone);
 
   @override
+  UserProfile role(UserProfileRoleEnum role) => this(role: role);
+
+  @override
   /// This function **does support** nullification of nullable fields. All `null` values passed to `non-nullable` fields will be ignored. You can also use `UserProfile(...).copyWith.fieldName(...)` to override fields one at a time with nullification support.
   ///
   /// Usage
@@ -54,6 +65,7 @@ class _$UserProfileCWProxyImpl implements _$UserProfileCWProxy {
     Object? fullName = const $CopyWithPlaceholder(),
     Object? id = const $CopyWithPlaceholder(),
     Object? phone = const $CopyWithPlaceholder(),
+    Object? role = const $CopyWithPlaceholder(),
   }) {
     return UserProfile(
       email: email == const $CopyWithPlaceholder()
@@ -72,6 +84,10 @@ class _$UserProfileCWProxyImpl implements _$UserProfileCWProxy {
           ? _value.phone
           // ignore: cast_nullable_to_non_nullable
           : phone as String?,
+      role: role == const $CopyWithPlaceholder()
+          ? _value.role
+          // ignore: cast_nullable_to_non_nullable
+          : role as UserProfileRoleEnum,
     );
   }
 }
@@ -86,21 +102,24 @@ extension $UserProfileCopyWith on UserProfile {
 // JsonSerializableGenerator
 // **************************************************************************
 
-UserProfile _$UserProfileFromJson(Map<String, dynamic> json) => $checkedCreate(
-  'UserProfile',
-  json,
-  ($checkedConvert) {
-    $checkKeys(json, requiredKeys: const ['email', 'full_name', 'id', 'phone']);
-    final val = UserProfile(
-      email: $checkedConvert('email', (v) => v as String?),
-      fullName: $checkedConvert('full_name', (v) => v as String?),
-      id: $checkedConvert('id', (v) => v as String),
-      phone: $checkedConvert('phone', (v) => v as String?),
-    );
-    return val;
-  },
-  fieldKeyMap: const {'fullName': 'full_name'},
-);
+UserProfile _$UserProfileFromJson(Map<String, dynamic> json) =>
+    $checkedCreate('UserProfile', json, ($checkedConvert) {
+      $checkKeys(
+        json,
+        requiredKeys: const ['email', 'full_name', 'id', 'phone', 'role'],
+      );
+      final val = UserProfile(
+        email: $checkedConvert('email', (v) => v as String?),
+        fullName: $checkedConvert('full_name', (v) => v as String?),
+        id: $checkedConvert('id', (v) => v as String),
+        phone: $checkedConvert('phone', (v) => v as String?),
+        role: $checkedConvert(
+          'role',
+          (v) => $enumDecode(_$UserProfileRoleEnumEnumMap, v),
+        ),
+      );
+      return val;
+    }, fieldKeyMap: const {'fullName': 'full_name'});
 
 Map<String, dynamic> _$UserProfileToJson(UserProfile instance) =>
     <String, dynamic>{
@@ -108,4 +127,10 @@ Map<String, dynamic> _$UserProfileToJson(UserProfile instance) =>
       'full_name': instance.fullName,
       'id': instance.id,
       'phone': instance.phone,
+      'role': _$UserProfileRoleEnumEnumMap[instance.role]!,
     };
+
+const _$UserProfileRoleEnumEnumMap = {
+  UserProfileRoleEnum.customer: 'customer',
+  UserProfileRoleEnum.admin: 'admin',
+};
