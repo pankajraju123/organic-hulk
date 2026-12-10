@@ -52,4 +52,4 @@ class CartOut(StrictModel):
     max_quantity_per_item: int
     can_checkout: bool = Field(description="True when there are items and every line is `ok`.")
     summary: CartSummary
-    delivery: Literal["free", "charged", "none"] = "none"
+    delivery: Literal["free", "charged", "none"]

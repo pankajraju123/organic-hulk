@@ -7,7 +7,7 @@ Product-selling platform: a Flutter mobile app (iOS + Android, top priority) and
 ## Layout
 - `backend/`: FastAPI, SQLAlchemy 2, Alembic, arq workers. Committed `openapi.json` is the contract.
 - `web/`: Next.js 16 (TS, Tailwind 4) storefront as a BFF: tokens only in httpOnly cookies, browser calls `/api/*` on its own origin. Types generated from `backend/openapi.json` (`npm run gen:api`); `npm run lint`, `typecheck` and `build` must pass.
-- `mobile/`: Flutter + Riverpod, Dio client generated from `backend/openapi.json`.
+- `mobile/`: Flutter 3.50 + Riverpod 3 + go_router; Dio client generated from `backend/openapi.json` into `mobile/packages/storefront_api` (`./tool/gen_api.sh`; never hand-edit). `flutter analyze` and `flutter test` must pass. Running on a phone: `mobile/README.md`.
 - `docs/`: source of truth, design system (`docs/design-system.md`: use its tokens for any UI) and ADRs.
 
 ## SOT maintenance (strict, see SOT §6)

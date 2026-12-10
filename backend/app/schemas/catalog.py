@@ -85,7 +85,9 @@ class GstSlab(StrictModel):
 
 
 class ProductGst(StrictModel):
-    prices_include_gst: Literal[True] = True
+    prices_include_gst: bool = Field(
+        default=True, description="Always true: every price includes GST (SOT §3 GST)."
+    )
     hsn_code: str | None
     rate_bps: int = Field(description="Base GST rate in basis points (1800 = 18%).")
     slab: GstSlab | None = Field(description="Optional price-based slab (e.g. apparel).")

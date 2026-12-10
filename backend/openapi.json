@@ -528,7 +528,6 @@
             "type": "boolean"
           },
           "delivery": {
-            "default": "none",
             "enum": [
               "free",
               "charged",
@@ -562,7 +561,8 @@
           "item_count",
           "max_quantity_per_item",
           "can_checkout",
-          "summary"
+          "summary",
+          "delivery"
         ],
         "title": "CartOut",
         "type": "object"
@@ -770,7 +770,6 @@
             "type": "string"
           },
           "details": {
-            "default": [],
             "items": {
               "$ref": "#/components/schemas/ErrorDetail"
             },
@@ -789,6 +788,7 @@
         "required": [
           "code",
           "message",
+          "details",
           "request_id"
         ],
         "title": "ErrorBody",
@@ -1648,8 +1648,8 @@
             "title": "Hsn Code"
           },
           "prices_include_gst": {
-            "const": true,
             "default": true,
+            "description": "Always true: every price includes GST (SOT §3 GST).",
             "title": "Prices Include Gst",
             "type": "boolean"
           },
@@ -2012,7 +2012,6 @@
           },
           "token_type": {
             "const": "bearer",
-            "default": "bearer",
             "title": "Token Type",
             "type": "string"
           },
@@ -2021,6 +2020,7 @@
           }
         },
         "required": [
+          "token_type",
           "access_token",
           "expires_in",
           "refresh_token",
@@ -2090,12 +2090,12 @@
           },
           "token_type": {
             "const": "bearer",
-            "default": "bearer",
             "title": "Token Type",
             "type": "string"
           }
         },
         "required": [
+          "token_type",
           "access_token",
           "expires_in",
           "refresh_token",

@@ -16,7 +16,7 @@ This is the authoritative reference for the product-selling platform. If code an
 | Database | **PostgreSQL 16** | Single source of truth for all state |
 | Cache / queues | **Redis 7** | Rate limits, job queue, short-lived caches. Never the only copy of business data. |
 | Web frontend | **Next.js 16** (App Router, TypeScript, Tailwind CSS 4), backend-for-frontend | Types generated from `backend/openapi.json` (`openapi-typescript`, `npm run gen:api`). Cache Components on. See §4 "Web app". |
-| Mobile | **Flutter** (iOS + Android), **Riverpod** | Dio client generated from OpenAPI |
+| Mobile | **Flutter 3.50** (Android now; iOS builds need a Mac), **Riverpod 3**, go_router, `material_ui` | Dio client generated from OpenAPI (`mobile/packages/storefront_api`). App id `com.ourstore.storefront`. See `mobile/README.md` for running on a phone. |
 | Local orchestration | Docker Compose | `db`, `redis`, `api`, `worker`, `web`. **Local-only:** published ports bind to `127.0.0.1`; `.env` is git-ignored, and only `.env.example` (placeholders) is committed. |
 | Language ban | **No PHP** anywhere in the project | |
 
@@ -66,11 +66,15 @@ This is the authoritative reference for the product-selling platform. If code an
 │       ├── app/                 # pages + api/ route handlers (auth, /api/v1 proxy)
 │       ├── components/          # client UI (cart, checkout, orders, …)
 │       └── lib/                 # api/schema.d.ts (generated), client/, server/, money
-└── mobile/
+└── mobile/                      # Flutter app; see mobile/README.md
     ├── pubspec.yaml
-    └── lib/
-        ├── core/                # api client (generated), auth, routing, theme
-        └── features/<feature>/{data,domain,presentation}/
+    ├── tool/gen_api.sh          # regenerate the API client (OpenAPI Generator + build_runner)
+    ├── packages/storefront_api/ # GENERATED Dio client (lib/ never hand-edited; pubspec maintained)
+    ├── lib/
+    │   ├── main.dart, router.dart
+    │   ├── core/                # config, api (Dio + auth interceptor), auth, theme tokens, money
+    │   └── features/<feature>/  # catalog, cart, auth, account (screens + providers)
+    └── test/
 ```
 
 ---
@@ -617,6 +621,8 @@ These are settings, so changing a value needs only `.env`.
 - The FastAPI-generated spec is the contract. It is snapshotted to `backend/openapi.json` and committed.
 - Any change to a route, schema or error code regenerates the snapshot **in the same change**. CI fails if the snapshot is stale.
 - Web (`openapi-typescript`) and mobile (`openapi-generator` → `dart-dio`) clients are **generated** from the snapshot. Never hand-edit generated clients.
+  - Mobile generator settings (`mobile/tool/gen_api.sh`): OpenAPI Generator 7.28.0 (pinned in `mobile/openapitools.json`), `dart-dio` with `serializationLibrary=json_serializable`, followed by `build_runner`. The generated code (incl. `*.g.dart`) is committed, so building the app needs no Java.
+  - Generator constraints for schemas: don't use `const`/`Literal[True]` booleans, and don't put **defaults on response enum fields** (the dart-dio generator emits invalid Dart for both). Response fields that are always present are declared required.
 - Every endpoint declares its response models **and** its error responses (with `code` values) in the spec. Any endpoint with path, query or body parameters must declare `422: {"model": ErrorResponse}`, because FastAPI's default `HTTPValidationError` schema doesn't match our envelope. A test enforces that it never appears in the spec.
 - Within `/v1`, changes are additive only: new optional fields and new endpoints. Removing or renaming a field, or making it required, is breaking.
 
@@ -657,6 +663,16 @@ These are settings, so changing a value needs only `.env`.
 ---
 
 ## 7. Progress & Decisions Log
+
+- **2026-12-10**: Mobile app started (`mobile/`, Flutter 3.50 + Riverpod 3 + go_router):
+  - Design-system v2 theme (Fraunces/Inter, tokens) with the generated `storefront_api` Dio client.
+  - Screens: catalog (search, category chips, sort, 2-column cards with inline steppers), product page (pack sizes, specs, related), email OTP sign-in, cart (steppers, remove, free-delivery progress) and account.
+  - Tokens in `flutter_secure_storage`. A queued Dio interceptor does a single-flight refresh on `token_expired`, and a refused refresh signs the user out.
+  - Debug builds allow cleartext for the local API (via `adb reverse`); release builds are HTTPS-only.
+  - Checkout, orders and addresses on mobile come next.
+- **2026-12-10**: API schema tweaks for the Dart generator. The JSON is unchanged, so web and existing clients are unaffected:
+  - `ProductGst.prices_include_gst` is `bool` (always true) instead of a `const`.
+  - `TokenPair`/`SignInResponse.token_type`, `ErrorBody.details` and `CartOut.delivery` are now required, with no defaults.
 
 - **2026-12-10**: Product media:
   - 11 illustrated sample packshots (SVG) are seeded for the sample products.

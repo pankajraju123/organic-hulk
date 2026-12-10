@@ -14,7 +14,7 @@ class ErrorDetail(StrictModel):
 class ErrorBody(StrictModel):
     code: str
     message: str
-    details: list[ErrorDetail] = []
+    details: list[ErrorDetail]
     request_id: str
 
 

@@ -1,0 +1,7 @@
+# Keep the generated client lean: no stub tests, docs or CI files.
+test/**
+doc/**
+.travis.yml
+git_push.sh
+# Maintained by hand (not generated code): Dart SDK constraint for json_serializable output.
+pubspec.yaml

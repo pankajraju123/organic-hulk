@@ -39,6 +39,7 @@ def _sign_in_response(result: auth_service.SignIn) -> SignInResponse:
         expires_in=t.access_expires_in,
         refresh_token=t.refresh_token,
         refresh_expires_in=t.refresh_expires_in,
+        token_type="bearer",
         user=_profile(result.user),
         is_new_user=result.is_new_user,
     )
@@ -114,6 +115,7 @@ async def refresh(
         expires_in=t.access_expires_in,
         refresh_token=t.refresh_token,
         refresh_expires_in=t.refresh_expires_in,
+        token_type="bearer",
     )
 
 

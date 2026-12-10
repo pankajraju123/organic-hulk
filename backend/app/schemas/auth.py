@@ -63,7 +63,7 @@ class RefreshRequest(StrictModel):
 
 
 class TokenPair(StrictModel):
-    token_type: Literal["bearer"] = "bearer"
+    token_type: Literal["bearer"]
     access_token: str
     expires_in: int = Field(description="Access-token lifetime in seconds.")
     refresh_token: str = Field(description="Opaque; rotated on every refresh. Store securely.")

@@ -586,7 +586,6 @@ export interface components {
             can_checkout: boolean;
             /**
              * Delivery
-             * @default none
              * @enum {string}
              */
             delivery: "free" | "charged" | "none";
@@ -689,10 +688,7 @@ export interface components {
         ErrorBody: {
             /** Code */
             code: string;
-            /**
-             * Details
-             * @default []
-             */
+            /** Details */
             details: components["schemas"]["ErrorDetail"][];
             /** Message */
             message: string;
@@ -1061,10 +1057,10 @@ export interface components {
             hsn_code: string | null;
             /**
              * Prices Include Gst
+             * @description Always true: every price includes GST (SOT §3 GST).
              * @default true
-             * @constant
              */
-            prices_include_gst: true;
+            prices_include_gst: boolean;
             /**
              * Rate Bps
              * @description Base GST rate in basis points (1800 = 18%).
@@ -1214,7 +1210,6 @@ export interface components {
             refresh_token: string;
             /**
              * Token Type
-             * @default bearer
              * @constant
              */
             token_type: "bearer";
@@ -1250,7 +1245,6 @@ export interface components {
             refresh_token: string;
             /**
              * Token Type
-             * @default bearer
              * @constant
              */
             token_type: "bearer";
