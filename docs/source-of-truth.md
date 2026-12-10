@@ -140,6 +140,34 @@ Conventions for all tables:
 | gst_slab_threshold_amount | bigint null | paise per unit (taxable value); `> 0` |
 | gst_rate_above_slab_bps | int null | `0..10000`; set **together** with the threshold, or neither |
 | deleted_at | timestamptz null | |
+| category_id | FK → categories (RESTRICT) null | indexed; a product without a category is still sold |
+| short_note | varchar(160) null | one line under the title on cards ("Aged 2 years · ideal for biryani") |
+| unit_label | varchar(20) | default `pack`, not blank; price suffix ("₹189 / bag") |
+| badges | varchar(20)[] | default `{}`; CHECK subset of `organic`, `best_seller`, `bulk_save`, `new_arrival` (`ProductBadge`) |
+| tags | varchar(40)[] | default `{}`, at most 12 (CHECK); short highlights ("Unpolished") |
+| specs | jsonb | default `[]`, CHECK it is an array; rows `{"label", "value"}` for the spec table |
+| featured_rank | int | default 0, `>= 0`; higher shows first in `sort=featured` |
+
+Merchandising fields (migration `0008`) have no write API yet: they are set by the seed or by SQL until an admin exists.
+
+### categories
+Single-level storefront categories (migration `0008`).
+| Field | Type | Rules |
+|---|---|---|
+| slug | varchar(80) | unique, `^[a-z0-9]+(-[a-z0-9]+)*$` (CHECK) |
+| name | varchar(80) | not blank |
+| description | varchar(300) null | |
+| position | int | display order, `>= 0` |
+| is_active | bool | inactive categories are hidden and filter to nothing |
+
+### product_images
+| Field | Type | Rules |
+|---|---|---|
+| product_id | FK → products (CASCADE) | unique with `position` |
+| url | varchar(500) | CHECK `^(https://\|/media/)`. `/media/…` files live in `backend/media/` and are served by the API at `/media` (StaticFiles). Responses return absolute URLs. |
+| alt | varchar(200) | required (accessibility) |
+| width, height | int `> 0` | intrinsic pixels, so clients reserve space (no layout shift) |
+| position | int `>= 0` | display order; the first image is the card image |
 
 ### product_variants
 The **sellable unit**. Carts, inventory and orders always reference a variant, never a product.
@@ -368,7 +396,10 @@ One code sent over one channel. **Only an HMAC of the code is stored**, keyed by
 - `GET /api/v1/health`: no auth. Returns `200 {"status":"ok","checks":{"postgres":"ok","redis":"ok"}}`, or `503` `service_unavailable` with `details[].field` naming each unreachable dependency. Each check has a timeout of `HEALTH_CHECK_TIMEOUT_SECONDS` (default 2s).
 - Docs are served at `/api/v1/docs` and the live spec at `/api/v1/openapi.json`.
 - **CORS:** `CORS_ALLOW_ORIGINS` (a JSON list). If unset, `local`/`test` allow `http://localhost:3000` and `http://127.0.0.1:3000`, and staging/production allow none. Credentials are off (Bearer only); the allowed headers include `Idempotency-Key`, and `X-Request-ID`, `Idempotent-Replayed` and `Retry-After` are exposed. The web app calls the API server-side, so browsers rarely need CORS; this is for local tools on :3000.
-- **Dev seed:** `cd backend && .venv/bin/python -m app.seed` inserts 6 sample products (11 variants, prices in paise, GST rates incl. an apparel slab, stock incl. low and out-of-stock) **only when `products` is empty**, so it is safe to re-run. Refused outside `local`/`test`. The rates and HSN codes are sample data.
+- **Dev seed:** `cd backend && .venv/bin/python -m app.seed` is idempotent and matches by slug:
+  - It inserts the 6 grocery categories and any of the 11 sample products that are missing (prices in paise, GST rates incl. an apparel slab, stock incl. low and out-of-stock, badges, tags, specs, featured ranks).
+  - It fills the storefront fields of existing sample products that have no category yet. Nothing else is changed, and stock is never touched.
+  - Refused outside `local`/`test`. No images are seeded. The rates and HSN codes are sample data.
 
 ### Auth: email OTP (confirmed 2026-12-09; mobile OTP deferred)
 Sign-up and sign-in are the same flow. No passwords. The response never reveals whether an email already has an account.
@@ -520,13 +551,18 @@ These are settings, so changing a value needs only `.env`.
 - **Styling:** `docs/design-system.md` tokens as CSS variables (light and dark via `prefers-color-scheme`), mapped into Tailwind (`@theme inline`). Noto Sans via `next/font`, tabular prices, `en-IN` money with no `.00`, 48 px touch targets. Product images are placeholder initials (the catalog has no images yet).
 
 ### Catalog (public, no auth)
-- `GET /api/v1/products?limit=20&cursor=…` returns `{"data": [ProductListItem], "next_cursor": str | null}`.
-  - Sorted newest first. Keyset pagination on `(created_at, id)`. `limit` is 1–100 (default 20).
-  - The `cursor` is opaque: never build or parse it on the client. A bad cursor returns `422` `invalid_cursor`.
-  - Item fields: `id`, `slug`, `title`, `min_price` and `max_price` (Money, over sellable variants only), and `in_stock`.
+- `GET /api/v1/products?limit=20&cursor=…&sort=…&category=…&q=…` returns `{"data": [ProductListItem], "next_cursor": str | null}`.
+  - `sort`: `newest` (default; `created_at, id` desc), `featured` (`featured_rank, created_at, id` desc), `price_asc` / `price_desc` (by the lowest sellable variant price, then `id`). Every sort is keyset-paginated. `limit` is 1–100 (default 20).
+  - `category`: a category slug. An unknown or inactive category returns an empty list.
+  - `q`: 1–100 characters, whitespace collapsed. Case-insensitive substring match on title, `short_note`, tags and category name; `%` and `_` are matched literally.
+  - The `cursor` is opaque and **bound to its sort**: never build or parse it on the client. A bad cursor, or one from another sort, returns `422` `invalid_cursor`.
+  - Item fields: `id`, `slug`, `title`, `min_price` and `max_price` (Money, over sellable variants only), `in_stock`, `category` (`{slug, name}` | null), `image` (first image `{url, alt, width, height}` | null), `badges`, `short_note`, `unit_label`, `variant_count`, and `default_variant` = `{id, name, price, available_quantity, in_stock}`: the cheapest in-stock sellable variant, else the cheapest, so a card can add to cart directly.
+- `GET /api/v1/categories` returns `{data: [{slug, name, description, product_count}]}`: active categories by `position`, then name. `product_count` counts visible products; empty categories are included.
+- `GET /api/v1/products/{slug}/related?limit=4` (1–12) returns `{data: [ProductListItem]}`: other visible products, same category first, then by featured order. Hidden or unknown product: `404` `product_not_found`.
 - `GET /api/v1/products/{slug}` returns `ProductDetail`.
   - `slug` must match `^[a-z0-9]+(-[a-z0-9]+)*$`; otherwise `422`. A hidden or unknown product returns `404` `product_not_found`.
   - Product fields: `id`, `slug`, `title`, `description`, `in_stock`, and `gst` = `{prices_include_gst: true, hsn_code, rate_bps, slab: {threshold: Money, rate_above_bps} | null}`.
+  - Merchandising: `category`, `images[]` (in order, absolute URLs), `badges`, `tags`, `short_note`, `unit_label` and `specs[]` (`{label, value}`).
   - `variants[]`, cheapest first, each with `id`, `sku`, `name` and `options`, plus:
     - `price` (Money, GST-inclusive)
     - `gst_rate_bps` (the effective rate for that price, after any slab)
@@ -607,6 +643,18 @@ These are settings, so changing a value needs only `.env`.
 ---
 
 ## 7. Progress & Decisions Log
+
+- **2026-12-10**: Storefront redesign, step 1 (catalog backend). Migration `0008`:
+  - Tables `categories` and `product_images`.
+  - Product fields `category_id`, `short_note`, `unit_label`, `badges` (CHECK), `tags` (≤ 12), `specs` (jsonb array) and `featured_rank`.
+  - `GET /products` gains `sort` (`newest` | `featured` | `price_asc` | `price_desc`, all keyset; cursors are bound to their sort), `category` and `q` search. Items gain category, image, badges, note, unit label, variant count and `default_variant`; detail gains the merchandising fields.
+  - New: `GET /categories`, `GET /products/{slug}/related`, and `/media` static files.
+  - The seed is now upsert-by-slug: 6 grocery categories and 11 products.
+  - All changes are additive within `/v1`.
+- **2026-12-10**: **Confirmed** by the owner:
+  1. A new **earth/botanical design system** replaces `docs/design-system.md` for **web and Flutter**. The doc is rewritten in step 2: alabaster canvas, stone surfaces, forest-evergreen primary, terracotta accent restricted to tags, low stock and bulk badges, Fraunces headings, Inter body with a Noto Sans Devanagari fallback. Terracotta is not used as small text; badges use charcoal text for contrast.
+  2. The catalog **stays organic groceries and handmade goods**. A farm-input pivot was considered and declined, including the licensing needed for seeds, fertilizer and pesticides.
+  3. The redesign runs in **two steps**: catalog backend first, then the UI, with the owner's go-ahead between them.
 
 - **2026-12-09**: Web storefront built (`web/`, Next.js 16 + TypeScript + Tailwind 4, typed from `openapi.json`):
   - Pages: email OTP sign-in/out, catalog, product page, cart, address book, checkout (COD or simulated online in a popup), order history and detail with Pay now and Cancel.

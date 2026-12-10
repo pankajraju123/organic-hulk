@@ -2,9 +2,11 @@ import asyncio
 import contextlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -39,6 +41,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await app.state.engine.dispose()
 
 
+MEDIA_DIR = Path(__file__).resolve().parents[1] / "media"  # product photos, served at /media
+
 DEV_WEB_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
 
@@ -71,6 +75,7 @@ def create_app() -> FastAPI:
     )
     register_exception_handlers(app)
     app.include_router(api_router)
+    app.mount("/media", StaticFiles(directory=MEDIA_DIR, check_dir=False), name="media")
     return app
 
 

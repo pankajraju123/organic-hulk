@@ -47,13 +47,23 @@ def _inr(amount: int) -> dict[str, object]:
 # ── List ──────────────────────────────────────────────────────────────────────
 
 
+# Merchandising fields of a product that has none set (all optional / defaulted).
+_NO_MERCH = {
+    "category": None,
+    "image": None,
+    "badges": [],
+    "short_note": None,
+    "unit_label": "pack",
+}
+
+
 def test_list_shows_only_visible_sellable_products(seed: Seeder, api: TestClient) -> None:
     tee = seed.product("cotton-tee")
-    seed.variant(tee, "TEE-S", 49_900, on_hand=5)
+    tee_s = seed.variant(tee, "TEE-S", 49_900, on_hand=5)
     seed.variant(tee, "TEE-L", 79_900, on_hand=0)
 
     sold_out = seed.product("sold-out-kurta")
-    seed.variant(sold_out, "KUR-M", 99_900, on_hand=3, reserved=3)  # all stock held
+    kur_m = seed.variant(sold_out, "KUR-M", 99_900, on_hand=3, reserved=3)  # all stock held
 
     for status in ("draft", "archived"):
         seed.variant(seed.product(f"{status}-item", status=status), f"{status}-1", 10_000)
@@ -74,6 +84,15 @@ def test_list_shows_only_visible_sellable_products(seed: Seeder, api: TestClient
                 "min_price": _inr(99_900),
                 "max_price": _inr(99_900),
                 "in_stock": False,
+                **_NO_MERCH,
+                "variant_count": 1,
+                "default_variant": {
+                    "id": str(kur_m),
+                    "name": "Variant KUR-M",
+                    "price": _inr(99_900),
+                    "available_quantity": 0,
+                    "in_stock": False,
+                },
             },
             {
                 "id": str(tee),
@@ -82,6 +101,15 @@ def test_list_shows_only_visible_sellable_products(seed: Seeder, api: TestClient
                 "min_price": _inr(49_900),
                 "max_price": _inr(79_900),
                 "in_stock": True,
+                **_NO_MERCH,
+                "variant_count": 2,
+                "default_variant": {
+                    "id": str(tee_s),
+                    "name": "Variant TEE-S",
+                    "price": _inr(49_900),
+                    "available_quantity": 5,
+                    "in_stock": True,
+                },
             },
         ],
         "next_cursor": None,
@@ -187,6 +215,13 @@ def test_detail_returns_sellable_variants_with_gst_and_stock(seed: Seeder, api: 
                 "in_stock": True,
             },
         ],
+        "category": None,
+        "images": [],
+        "badges": [],
+        "tags": [],
+        "short_note": None,
+        "unit_label": "pack",
+        "specs": [],
     }
 
 

@@ -19,6 +19,15 @@ class ProductStatus(StrEnum):
     ARCHIVED = "archived"
 
 
+class ProductBadge(StrEnum):
+    """Merchandising badges shown on product cards (at most a few per product)."""
+
+    ORGANIC = "organic"
+    BEST_SELLER = "best_seller"
+    BULK_SAVE = "bulk_save"
+    NEW_ARRIVAL = "new_arrival"
+
+
 class CartStatus(StrEnum):
     ACTIVE = "active"
     CONVERTED = "converted"

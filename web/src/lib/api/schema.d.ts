@@ -178,6 +178,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Storefront categories in display order, with visible product counts */
+        get: operations["list_categories_api_v1_categories_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -331,7 +348,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List visible products (newest first, cursor-paginated) */
+        /**
+         * List visible products: search, category filter, sort, cursor pagination
+         * @description `sort`: `newest` (default), `featured`, `price_asc`, `price_desc` (by the lowest variant price). `q` matches title, short note, tags and category name (case-insensitive substring). A cursor is only valid with the same `sort`.
+         */
         get: operations["list_products_api_v1_products_get"];
         put?: never;
         post?: never;
@@ -350,6 +370,23 @@ export interface paths {
         };
         /** Product detail with sellable variants, GST and available stock */
         get: operations["get_product_api_v1_products__slug__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{slug}/related": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Products to show with this one: same category first, then featured */
+        get: operations["related_products_api_v1_products__slug__related_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -572,6 +609,56 @@ export interface components {
             gst_included: components["schemas"]["Money"];
             subtotal: components["schemas"]["Money"];
             total: components["schemas"]["Money"];
+        };
+        /** CategoryList */
+        CategoryList: {
+            /**
+             * Data
+             * @description In display order.
+             */
+            data: components["schemas"]["CategoryOut"][];
+        };
+        /** CategoryOut */
+        CategoryOut: {
+            /** Description */
+            description: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Product Count
+             * @description Visible products in this category.
+             */
+            product_count: number;
+            /** Slug */
+            slug: string;
+        };
+        /** CategoryRef */
+        CategoryRef: {
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+        };
+        /**
+         * DefaultVariant
+         * @description The variant a product card adds to the cart: cheapest in stock, else cheapest.
+         */
+        DefaultVariant: {
+            /** Available Quantity */
+            available_quantity: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** In Stock */
+            in_stock: boolean;
+            /**
+             * Name
+             * @description Pack size / option label, e.g. `1 kg`.
+             */
+            name: string;
+            price: components["schemas"]["Money"];
         };
         /** EmailOtpRequest */
         EmailOtpRequest: {
@@ -924,6 +1011,9 @@ export interface components {
         };
         /** ProductDetail */
         ProductDetail: {
+            /** Badges */
+            badges: ("organic" | "best_seller" | "bulk_save" | "new_arrival")[];
+            category: components["schemas"]["CategoryRef"] | null;
             /** Description */
             description: string | null;
             gst: components["schemas"]["ProductGst"];
@@ -932,12 +1022,31 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Images
+             * @description In display order; may be empty.
+             */
+            images: components["schemas"]["ProductImageOut"][];
             /** In Stock */
             in_stock: boolean;
+            /** Short Note */
+            short_note: string | null;
             /** Slug */
             slug: string;
+            /**
+             * Specs
+             * @description Specification table rows.
+             */
+            specs: components["schemas"]["ProductSpec"][];
+            /**
+             * Tags
+             * @description Short highlights, e.g. `Unpolished`.
+             */
+            tags: string[];
             /** Title */
             title: string;
+            /** Unit Label */
+            unit_label: string;
             /**
              * Variants
              * @description Sellable variants, cheapest first.
@@ -962,6 +1071,23 @@ export interface components {
             /** @description Optional price-based slab (e.g. apparel). */
             slab: components["schemas"]["GstSlab"] | null;
         };
+        /** ProductImageOut */
+        ProductImageOut: {
+            /** Alt */
+            alt: string;
+            /** Height */
+            height: number;
+            /**
+             * Url
+             * @description Absolute URL (API-served /media/ paths are resolved).
+             */
+            url: string;
+            /**
+             * Width
+             * @description Intrinsic pixel width; reserve space to avoid layout shift.
+             */
+            width: number;
+        };
         /** ProductList */
         ProductList: {
             /** Data */
@@ -974,11 +1100,17 @@ export interface components {
         };
         /** ProductListItem */
         ProductListItem: {
+            /** Badges */
+            badges: ("organic" | "best_seller" | "bulk_save" | "new_arrival")[];
+            category: components["schemas"]["CategoryRef"] | null;
+            default_variant: components["schemas"]["DefaultVariant"];
             /**
              * Id
              * Format: uuid
              */
             id: string;
+            /** @description First image, if any. */
+            image: components["schemas"]["ProductImageOut"] | null;
             /**
              * In Stock
              * @description True if any sellable variant has available stock.
@@ -988,15 +1120,45 @@ export interface components {
             max_price: components["schemas"]["Money"];
             /** @description Lowest GST-inclusive price among sellable variants. */
             min_price: components["schemas"]["Money"];
+            /**
+             * Short Note
+             * @description One line shown under the title.
+             */
+            short_note: string | null;
             /** Slug */
             slug: string;
             /** Title */
             title: string;
+            /**
+             * Unit Label
+             * @description Price suffix, e.g. `pack` → `₹189 / pack`.
+             */
+            unit_label: string;
+            /**
+             * Variant Count
+             * @description Sellable variants (pack sizes).
+             */
+            variant_count: number;
+        };
+        /** ProductSpec */
+        ProductSpec: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
         };
         /** RefreshRequest */
         RefreshRequest: {
             /** Refresh Token */
             refresh_token: string;
+        };
+        /** RelatedProducts */
+        RelatedProducts: {
+            /**
+             * Data
+             * @description Same category first, then featured.
+             */
+            data: components["schemas"]["ProductListItem"][];
         };
         /** SetQuantity */
         SetQuantity: {
@@ -1857,6 +2019,26 @@ export interface operations {
             };
         };
     };
+    list_categories_api_v1_categories_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryList"];
+                };
+            };
+        };
+    };
     health_api_v1_health_get: {
         parameters: {
             query?: never;
@@ -2354,6 +2536,9 @@ export interface operations {
             query?: {
                 limit?: number;
                 cursor?: string | null;
+                sort?: "newest" | "featured" | "price_asc" | "price_desc";
+                category?: string | null;
+                q?: string | null;
             };
             header?: never;
             path?: never;
@@ -2370,7 +2555,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProductList"];
                 };
             };
-            /** @description `validation_error` (bad `limit`) or `invalid_cursor`. */
+            /** @description `validation_error` (bad `limit`, `sort`, `category` or `q`) or `invalid_cursor`. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2411,6 +2596,48 @@ export interface operations {
                 };
             };
             /** @description `validation_error` (malformed slug). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    related_products_api_v1_products__slug__related_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelatedProducts"];
+                };
+            };
+            /** @description `product_not_found`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description `validation_error`. */
             422: {
                 headers: {
                     [name: string]: unknown;
